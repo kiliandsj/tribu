@@ -14,14 +14,14 @@ Node.js et SQLite, sans aucune dépendance.
    ```
 
 2. Dans Dockhand, créer une stack `tribu` avec le contenu de `compose.yaml` et la démarrer. Les journaux du conteneur affichent le **code d'installation** ; il change à chaque redémarrage tant que le compte principal n'existe pas.
-3. Ouvrir l'accès avec Tailscale Funnel (ports possibles : 443, 8443 et 10000) :
+3. Servir l'application en HTTPS sur le tailnet, sans l'ouvrir à Internet :
 
    ```sh
-   sudo docker exec tailscale tailscale funnel --bg --https=10000 http://127.0.0.1:8099
-   sudo docker exec tailscale tailscale funnel status
+   sudo docker exec tailscale tailscale serve --bg --https=10000 http://127.0.0.1:8099
+   sudo docker exec tailscale tailscale serve status
    ```
 
-   Funnel rend public **tout** ce qui est servi sur le port choisi : en prendre un qui ne sert à rien d'autre. Pour couper l'accès : `tailscale funnel --https=10000 off`.
+   Le port 10000 doit porter la mention « tailnet only ». Ne pas utiliser `tailscale funnel` ni de redirection de port : seules les personnes ayant accès au NAS par Tailscale doivent pouvoir ouvrir Tribu.
 4. Ouvrir `https://<nom du NAS>.<tailnet>.ts.net:10000`, saisir le code d'installation et créer le compte principal.
 5. Dans **Gestion**, créer les groupes et inviter. Chaque lien sert une fois et expire après 7 jours.
 
