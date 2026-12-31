@@ -9,6 +9,7 @@ import './accounts.js';
 import './modules/sudoku.js';
 import './modules/chess.js';
 import './modules/people.js';
+import { catchUp } from './progress.js';
 
 const PUBLIC = fileURLToPath(new URL('../public/', import.meta.url));
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
@@ -63,6 +64,7 @@ const server = createServer(async (req, res) => {
     res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify({ error: status === 500 ? 'Erreur du serveur.' : e.message }));
   }
 });
+catchUp();
 const PORT = Number(process.env.PORT || 8080);
 server.listen(PORT, () => console.log(`${APP} écoute sur le port ${PORT}`));
 backup(); setInterval(backup, 36e5).unref();

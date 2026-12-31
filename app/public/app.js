@@ -5,6 +5,7 @@ import chess from './modules/chess.js';
 import birthdays from './modules/birthdays.js';
 import tree from './modules/tree.js';
 import { gamesHub, gamesPlace } from './modules/games.js';
+import { progressPage } from './modules/progress.js';
 import * as account from './modules/account.js';
 import admin from './modules/admin.js';
 
@@ -44,7 +45,7 @@ async function render() {
   if (path === 'rejoindre') return root.replaceChildren(await account.join(ctx, args[0]));
   if (ctx.setup) return root.replaceChildren(account.setup(ctx));
   if (!ctx.me) return root.replaceChildren(account.login(ctx));
-  const m = mods().find(m => m.path === path), view = path === '' ? (games().length && ctx.gamesOnly() ? hub : home) : path === 'jeux' && games().length ? (ctx.gamesOnly() ? null : hub) : path === 'compte' ? account.profile : path === 'gestion' && ctx.me.admin ? admin : m?.render;
+  const m = mods().find(m => m.path === path), view = path === '' ? (games().length && ctx.gamesOnly() ? hub : home) : path === 'jeux' && games().length ? (ctx.gamesOnly() ? null : hub) : path === 'progression' && games().length ? progressPage(games) : path === 'compte' ? account.profile : path === 'gestion' && ctx.me.admin ? admin : m?.render;
   if (!view) return ctx.go('');
   if (m) document.body.style.setProperty('--c', `var(--${m.color})`);
   const host = h('div.host'); root.replaceChildren(...(path && path !== 'jeux' ? [rail(path)] : []), host); scrollTo(0, 0);

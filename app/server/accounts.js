@@ -1,4 +1,5 @@
 import { all, get, run, tx } from './db.js';
+import { summary } from './progress.js';
 import { Oops, need, str, id, route, modules, token, sha, hashPass, checkPass, validCode, openSession, CLEAR, userModules, granted, ALL_GAMES, userGroups, limit, unlimit, send, kick } from './core.js';
 
 const APP = process.env.APP_NAME || 'Tribu';
@@ -71,7 +72,7 @@ route('PUT', '/api/me', async ({ user, body }) => {
   run('UPDATE users SET name=?, name_key=? WHERE id=?', name, key(name), user.id); return { ok: true };
 });
 
-route('GET', '/api/home', ({ user }) => Object.fromEntries(userModules(user).map(m => [m, modules.get(m).home?.(user) ?? null])));
+route('GET', '/api/home', ({ user }) => { const l = userModules(user); return { ...Object.fromEntries(l.map(m => [m, modules.get(m).home?.(user) ?? null])), ...(l.some(m => modules.get(m).game) && { xp: summary(user) }) }; });
 
 // ---- Administration ----
 const admin = (m, p, f) => route(m, p, f, { admin: true });

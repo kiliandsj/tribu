@@ -1,5 +1,6 @@
 import { h, api, icon, ibtn, act, sheet, confirmSheet, clock, toast, oops, select, field, form, plural, check } from '../ui.js';
 import { fullscreen } from '../play.js';
+import { gainCard, gameLevel } from './progress.js';
 import { towerArt, levelArt } from '../scene.js';
 import { LEVELS, PEERS, UNITS, ROW, COL, BOX, hint } from '../shared/sudoku.js';
 const level = id => LEVELS.find(l => l.id === id)?.name || id;
@@ -45,7 +46,7 @@ async function solo(host, ctx) {
   try {
     g = (await api('GET', '/sudoku')).solo;
     if (local?.uid === ctx.me.id && local.dirty) { // des coups joués hors ligne n'ont pas encore été envoyés
-      const r = await api('PUT', '/sudoku/solo', local); if (r.done) { ctx.store.del('solo'); toast('Ta grille terminée hors ligne est enregistrée'); ctx.go('sudoku'); return; }
+      const r = await api('PUT', '/sudoku/solo', local); if (r.done) { ctx.store.del('solo'); toast(`Ta grille terminée hors ligne est enregistrée${r.gain ? `, +${r.gain.xp} XP` : ''}`); ctx.go('sudoku'); return; }
       if (r.ok) g = local; else ctx.store.del('solo');
     }
   } catch (e) { if (!e.offline || local?.uid !== ctx.me.id) throw e; g = local; }
@@ -86,7 +87,7 @@ async function solo(host, ctx) {
   async function finish() {
     over = true; b.s.locked = true; clearTimeout(saveT); b.s.sel = -1; b.draw(); b.wave(); keep(true); let r = {};
     try { r = await api('PUT', '/sudoku/solo', pack()); ctx.store.del('solo'); } catch { /* sera envoyé au retour du réseau */ }
-    b.pad.replaceChildren(h('div.result', h('h2', 'Grille terminée'), h('p.score', clock(seconds)), h('p', [r.record ? (r.best ? `Record battu, l’ancien était de ${clock(r.best)}` : 'Premier temps enregistré') : r.best && `Ton record : ${clock(r.best)}`, plural(errors, 'erreur'), plural(hints, 'indice')].filter(Boolean).join('. ') + '.'),
+    b.pad.replaceChildren(h('div.result', h('h2', 'Grille terminée'), h('p.score', clock(seconds)), h('p', [r.record ? (r.best ? `Record battu, l’ancien était de ${clock(r.best)}` : 'Premier temps enregistré') : r.best && `Ton record : ${clock(r.best)}`, plural(errors, 'erreur'), plural(hints, 'indice')].filter(Boolean).join('. ') + '.'), gainCard(SELF, r.gain),
       h('div.row', h('button.btn', { onclick: () => ctx.go('sudoku') }, 'Retour'), h('button.btn.main', { onclick: act(async () => { await api('POST', '/sudoku/solo', { level: g.level }); stop(); host.replaceChildren(); restart = await solo(host, ctx); }) }, 'Nouvelle grille'))));
   }
   let restart;
@@ -131,7 +132,7 @@ async function battle(host, id, ctx) {
         }
         if (phase === 'ended') { b.s.locked = true; b.s.sel = -1; b.s.wrong.clear(); help.textContent = ''; b.draw(); if (v.won) b.wave(); veil.hidden = true; queue = []; }
         main.append(top([time, fs.button]), h('div.stage', h('div.boardbox', b.el, veil)), h('div.side', h('div.race', mine.el, theirs.el), help, phase === 'play' ? b.pad : h('div.result',
-          h('h2', v.reason === 'expired' ? 'Temps écoulé' : v.won ? 'Gagné' : 'Perdu'), h('p', v.reason === 'forfeit' ? (v.won ? `${v.opponent.name} a abandonné.` : 'Tu as abandonné.') : v.reason === 'expired' ? 'Personne n’a terminé la grille.' : `${v.won ? 'Tu termines' : v.opponent.name + ' termine'} en ${clock((v.endedAt - v.startAt) / 1000)}. Tes erreurs : ${v.errors}, les siennes : ${v.theirErrors}.`),
+          h('h2', v.reason === 'expired' ? 'Temps écoulé' : v.won ? 'Gagné' : 'Perdu'), h('p', v.reason === 'forfeit' ? (v.won ? `${v.opponent.name} a abandonné.` : 'Tu as abandonné.') : v.reason === 'expired' ? 'Personne n’a terminé la grille.' : `${v.won ? 'Tu termines' : v.opponent.name + ' termine'} en ${clock((v.endedAt - v.startAt) / 1000)}. Tes erreurs : ${v.errors}, les siennes : ${v.theirErrors}.`), gainCard(SELF, v.gain),
           h('div.row', h('button.btn', { onclick: () => ctx.go('sudoku') }, 'Retour'), h('button.btn.main', { onclick: act(async () => { const n = await api('POST', '/sudoku/battles', { opponent: v.opponent.id, level: v.level }); ctx.go('sudoku/battle/' + n.id); }) }, 'Revanche')))));
       }
     }
@@ -167,7 +168,7 @@ async function lobby(host, ctx) {
     let d; try { d = await api('GET', '/sudoku'); } catch (e) { const l = ctx.store.get('solo'); if (!e.offline || l?.uid !== ctx.me.id) throw e; d = { solo: l, battles: [], opponents: [], stats: [], score: { won: 0, lost: 0 } }; }
     const start = l => act(async () => { const go = async () => { ctx.store.del('solo'); await api('POST', '/sudoku/solo', { level: l }); ctx.go('sudoku/partie'); }; if (d.solo) confirmSheet('Commencer une nouvelle grille ?', `Ta partie en cours (niveau ${level(d.solo.level).toLowerCase()}) sera remplacée.`, 'Remplacer', go); else await go(); });
     const challenge = o => { const l = select(LEVELS.map(l => [l.id, l.name]), 'moyen'); const s = sheet(`Défier ${o.name}`, form([field('Niveau', l), h('p.muted', 'Même grille, départ en même temps, première grille juste gagnante. Chaque erreur bloque 10 secondes.')], 'Envoyer le défi', async () => { const n = await api('POST', '/sudoku/battles', { opponent: o.id, level: l.value }); s.close(); ctx.go('sudoku/battle/' + n.id); })); };
-    host.replaceChildren(ctx.page('Sudoku', { back: ctx.gamesOnly() ? '' : 'jeux' },
+    host.replaceChildren(ctx.page('Sudoku', { back: ctx.gamesOnly() ? '' : 'jeux' }, d.xp !== undefined && gameLevel(SELF, d.xp, true),
       d.battles.map(b => h('button.item.call', { onclick: () => ctx.go('sudoku/battle/' + b.id) }, h('span.grow', h('b', b.state === 'active' ? `Battle en cours contre ${b.opponent.name}` : b.incoming ? `${b.opponent.name} te défie` : `Défi envoyé à ${b.opponent.name}`), h('small', level(b.level))), h('span', b.incoming && b.state === 'pending' ? 'Répondre' : 'Ouvrir'))),
       d.solo && h('div.resume', h('a', { href: '#/sudoku/partie' }, icon('play'), h('span', h('b', 'Reprendre'), h('span', `${level(d.solo.level)}, ${clock(d.solo.seconds)}, ${Math.round(100 * (1 - (d.solo.grid.split('0').length - 1) / (d.solo.puzzle.split('0').length - 1)))} % remplie`))),
         ibtn('trash', 'Supprimer cette partie', () => confirmSheet('Supprimer cette partie ?', 'La grille en cours sera perdue. Tes records ne changent pas.', 'Supprimer', async () => { await api('DELETE', '/sudoku/solo'); ctx.store.del('solo'); await draw(); }))),
@@ -177,8 +178,9 @@ async function lobby(host, ctx) {
   }
   await draw(); const again = () => draw().catch(() => {}), off = [ctx.on('battle', again), ctx.on('resume', again)]; return () => off.forEach(f => f());
 }
+const SELF = { name: 'Sudoku', titles: ['Case', 'Ligne', 'Colonne', 'Bloc', 'Grille', 'Grille d’or'] };
 export default {
-  id: 'sudoku', path: 'sudoku', name: 'Sudoku', icon: 'grid', color: 'blue',
+  ...SELF, id: 'sudoku', path: 'sudoku', icon: 'grid', color: 'blue',
   render: (host, [a, id], ctx) => a === 'partie' ? solo(host, ctx) : a === 'battle' ? battle(host, id, ctx) : lobby(host, ctx),
   place(d) {
     const s = d?.solo, b = d?.battles?.[0], left = s && s.puzzle.split('0').length - 1;

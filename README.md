@@ -41,6 +41,10 @@ Il n'y a pas de récupération par e-mail du mot de passe principal.
 2. `app/public/modules/<nom>.js` : exporte `{ id, path, name, icon, color, place, render }` ; `place(données, moment)` renvoie l'illustration (`art`) et les textes affichés sur la colline du service.
 3. Une ligne d'import dans `app/server/index.js`, une dans `app/public/app.js` (liste `GAMES` pour un jeu, avec `game: true` côté serveur, ou `SERVICES`), et le fichier dans la liste `SHELL` de `app/public/sw.js`.
 
+### Progression (XP) d'un jeu
+
+`app/server/progress.js` gère XP, niveaux, rangs, succès et classement. Un nouveau jeu s'y relie en appelant `award(utilisateur, jeu, libellé, lignes)` à la fin d'une partie et en ajoutant `badges`, `past` et `rules` à `defineModule` ; côté interface, il exporte `titles` (six titres) et affiche `gainCard`. Repère d'équilibre : 10 XP par minute de jeu.
+
 ## Tests
 
 ```sh

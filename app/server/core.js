@@ -21,9 +21,9 @@ export function route(method, path, fn, opts = {}) {
   const keys = []; const re = new RegExp('^' + path.replace(/:(\w+)/g, (_, k) => (keys.push(k), '([^/]+)')) + '$');
   routes.push({ method, re, keys, fn, ...opts });
 }
-// game: true range le module dans l'espace Jeux.
-export function defineModule({ id, name, home, game = false }) {
-  modules.set(id, { id, name, home, game });
+// game: true range le module dans l'espace Jeux ; badges, past et rules le relient à la progression (progress.js).
+export function defineModule({ id, name, home, game = false, ...more }) {
+  modules.set(id, { id, name, home, game, ...more });
   return (method, path, fn) => route(method, path, fn, { module: id });
 }
 
