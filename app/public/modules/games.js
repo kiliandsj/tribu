@@ -1,5 +1,5 @@
 // L'espace Jeux : un seul encart sur l'accueil, et ici tous les jeux accessibles à la personne.
-import { h, api, ibtn } from '../ui.js';
+import { h, api, ibtn, icon } from '../ui.js';
 import { band, gameLevel } from './progress.js';
 import { levelOf, rankOf, RANKS } from '../shared/levels.js';
 import { moment, sky, snow, crest, wheelArt, plotArt } from '../scene.js';
@@ -18,10 +18,10 @@ export const gamesHub = games => async function render(host, _, ctx) {
     const at = moment(), list = games(), tools = root && h('div.row', ctx.me.admin && ibtn('users', 'Gestion des accès', () => ctx.go('gestion')), ibtn('gear', 'Mon compte', () => ctx.go('compte')));
     host.replaceChildren(h('main.scene.gameland', { class: at.phase + ' ' + at.season }, sky(at), at.season === 'winter' && snow(),
       root ? h('header.hello', h('div', h('h1', ctx.greet(at)), h('p', 'À quoi joue-t-on ?')), tools) : h('header.hello', h('div.titled', ibtn('back', 'Retour', () => ctx.go('')), h('h1', 'Jeux'))),
-      band(data.xp),
+      band(data.xp), data.xp?.xp > 0 && h('a.histlink', { href: '#/historique' }, icon('list'), 'Historique'),
       h('div.ground', crest(1), h('div.lots', list.map(g => { const p = g.place(data[g.id]); return h('article.lot', { css: { '--c': `var(--${g.color})` } }, h('a.build', { href: '#/' + g.path, 'aria-label': g.name, tabindex: -1 }, p.art), h('div.sign', h('a', { href: '#/' + g.path }, h('h2', g.name), h('p', p.text), p.more && h('small', p.more), data.xp && gameLevel(g, data.xp.games[g.id])), h('a.btn.main', { href: '#/' + p.action[1] }, p.action[0]))); }),
         h('article.lot.free', h('div.build', plotArt()), h('p', 'Terrain libre pour le prochain jeu'))))));
   }
   document.body.classList.add('outside'); await draw();
-  const again = () => draw().catch(() => {}), off = [ctx.on('battle', again), ctx.on('resume', again)]; return () => off.forEach(f => f());
+  const again = () => draw().catch(() => {}), off = [ctx.on('battle', again), ctx.on('duel', again), ctx.on('resume', again)]; return () => off.forEach(f => f());
 };

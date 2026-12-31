@@ -34,6 +34,12 @@ const badges = [
 ];
 const sum = p => p.reduce((s, x) => s + x[1], 0);
 const past = uid => all('SELECT * FROM solo_results WHERE user_id=?', uid).reduce((s, r) => s + Math.max(0, sum(soloParts(r.level, 52, r.hints, r.errors))), 0) + all(`SELECT * FROM battles WHERE state='ended' AND puzzle<>'' AND (p1=? OR p2=?)`, uid, uid).reduce((s, b) => s + (b.winner && !(b.reason === 'forfeit' && b.winner !== uid) ? sum(battleParts(b, uid)) : 0), 0);
+const spent = s => `${s >= 3600 ? Math.floor(s / 3600) + ' h ' : ''}${Math.floor(s / 60) % 60} min ${String(Math.round(s) % 60).padStart(2, '0')}`, some = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
+function history(uid, before, n) {
+  const solo = all('SELECT * FROM solo_results WHERE user_id=? AND at<? ORDER BY at DESC LIMIT ?', uid, before, n).map(r => ({ at: r.at, title: 'Grille ' + KIND[r.level], text: [spent(r.seconds), r.errors && some(r.errors, 'erreur'), r.hints && some(r.hints, 'indice')].filter(Boolean).join(', ') + (r.errors + r.hints ? '' : ', sans faute'), good: r.errors + r.hints ? 0 : 1 }));
+  const duels = all(`SELECT * FROM battles WHERE state='ended' AND ended_at<? AND (p1=? OR p2=?) ORDER BY ended_at DESC LIMIT ?`, before, uid, uid, n).map(b => ({ at: b.ended_at, title: `Battle ${KIND[b.level]} contre ${name(b.p1 === uid ? b.p2 : b.p1)}`, text: b.reason === 'expired' ? 'Non terminée' : b.reason === 'forfeit' ? b.winner === uid ? 'Gagnée par abandon' : 'Abandonnée' : `${b.winner === uid ? 'Gagnée' : 'Perdue'} en ${spent((b.ended_at - b.start_at) / 1000)}`, good: b.winner === uid ? 1 : b.winner ? -1 : 0, more: b.reason === 'solved' ? { link: 'sudoku/battle/' + b.id } : null }));
+  return [...solo, ...duels].sort((a, b) => b.at - a.at).slice(0, n);
+}
 const rules = [...LEVELS.map(l => [`Grille ${KIND[l.id]}`, XP[l.id]]), ['Chaque erreur', '−4 %'], ['Chaque indice', '−3 % environ'], ['Battle', 'selon la part de grille remplie'], ['Battle gagnée', '+30 %']];
 
 function sweep() {
@@ -68,7 +74,7 @@ const opponents = u => {
 const score = uid => { const r = get(`SELECT count(*) n, coalesce(sum(winner=?),0) w FROM battles WHERE state='ended' AND winner IS NOT NULL AND (p1=? OR p2=?)`, uid, uid, uid); return { won: r.w, lost: r.n - r.w }; };
 const soloOf = u => { const s = get('SELECT * FROM solo WHERE user_id=?', u.id); return s ? { level: s.level, puzzle: s.puzzle, solution: s.solution, updated: s.updated, ...JSON.parse(s.state) } : null; };
 
-const S = defineModule({ id: 'sudoku', name: 'Sudoku', game: true, badges, past, rules, home: u => { const s = soloOf(u); return { solo: s && { level: s.level, puzzle: s.puzzle, grid: s.grid, seconds: s.seconds }, battles: open(u), score: score(u.id) }; } });
+const S = defineModule({ id: 'sudoku', name: 'Sudoku', game: true, badges, past, rules, history, home: u => { const s = soloOf(u); return { solo: s && { level: s.level, puzzle: s.puzzle, grid: s.grid, seconds: s.seconds }, battles: open(u), score: score(u.id) }; } });
 S('GET', '/api/sudoku', ({ user }) => ({
   solo: soloOf(user), battles: open(user), score: score(user.id), xp: gameXp(user.id, 'sudoku'),
   opponents: opponents(user).map(o => { const r = get(`SELECT coalesce(sum(winner=?),0) w, coalesce(sum(winner=?),0) l FROM battles WHERE state='ended' AND ((p1=? AND p2=?) OR (p1=? AND p2=?))`, user.id, o.id, user.id, o.id, o.id, user.id); return { id: o.id, name: o.name, online: online(o.id), won: r.w, lost: r.l }; }),

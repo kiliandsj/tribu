@@ -4,6 +4,8 @@ import sudoku from './modules/sudoku.js';
 import chess from './modules/chess.js';
 import word from './modules/word.js';
 import geo from './modules/geo.js';
+import long from './modules/long.js';
+import { historyPage } from './modules/history.js';
 import birthdays from './modules/birthdays.js';
 import tree from './modules/tree.js';
 import { gamesHub, gamesPlace } from './modules/games.js';
@@ -12,7 +14,7 @@ import * as account from './modules/account.js';
 import admin from './modules/admin.js';
 
 // ---- Modules côté interface : ajouter une ligne ici pour un nouveau service ----
-const GAMES = [sudoku, chess, word, geo]; // rangés dans l'espace Jeux
+const GAMES = [sudoku, chess, word, geo, long]; // rangés dans l'espace Jeux
 const SERVICES = [birthdays, tree]; // chacun a sa colline sur l'accueil
 const MODULES = [...GAMES, ...SERVICES];
 
@@ -47,7 +49,7 @@ async function render() {
   if (path === 'rejoindre') return root.replaceChildren(await account.join(ctx, args[0]));
   if (ctx.setup) return root.replaceChildren(account.setup(ctx));
   if (!ctx.me) return root.replaceChildren(account.login(ctx));
-  const m = mods().find(m => m.path === path), view = path === '' ? (games().length && ctx.gamesOnly() ? hub : home) : path === 'jeux' && games().length ? (ctx.gamesOnly() ? null : hub) : path === 'progression' && games().length ? progressPage(games) : path === 'compte' ? account.profile : path === 'gestion' && ctx.me.admin ? admin : m?.render;
+  const m = mods().find(m => m.path === path), view = path === '' ? (games().length && ctx.gamesOnly() ? hub : home) : path === 'jeux' && games().length ? (ctx.gamesOnly() ? null : hub) : path === 'progression' && games().length ? progressPage(games) : path === 'historique' && games().length ? historyPage(games) : path === 'compte' ? account.profile : path === 'gestion' && ctx.me.admin ? admin : m?.render;
   if (!view) return ctx.go('');
   if (m) document.body.style.setProperty('--c', `var(--${m.color})`);
   const host = h('div.host'); root.replaceChildren(...(path && path !== 'jeux' ? [rail(path)] : []), host); scrollTo(0, 0);
@@ -66,20 +68,20 @@ async function home(host) {
         !list.length && h('div.empty', h('h2', 'Aucun service pour l’instant'), h('p', 'La personne qui t’a invité peut t’ouvrir des accès.')))));
   };
   document.body.classList.add('outside'); await draw();
-  const again = () => draw().catch(() => {}), clock = setInterval(again, 6e5), off = [ctx.on('battle', again), ctx.on('people', again), ctx.on('resume', again)]; return () => { clearInterval(clock); off.forEach(f => f()); };
+  const again = () => draw().catch(() => {}), clock = setInterval(again, 6e5), off = [ctx.on('battle', again), ctx.on('duel', again), ctx.on('people', again), ctx.on('resume', again)]; return () => { clearInterval(clock); off.forEach(f => f()); };
 }
 
 function connect() {
   stream?.close(); if (!ctx.me) return;
   stream = new EventSource('/api/events');
-  stream.onmessage = e => { const d = JSON.parse(e.data); if (d.type === 'access') { boot(); return; } if (d.type === 'battle') onBattle(d.battle); ctx.emit(d.type, d); };
+  stream.onmessage = e => { const d = JSON.parse(e.data); if (d.type === 'access') { boot(); return; } if (d.type === 'battle') onBattle(d.battle, 'sudoku', '/sudoku/battles/', 'sudoku/battle/'); if (d.type === 'duel') onBattle(d.duel, 'mot le plus long', '/long/duels/', 'long/battle/'); ctx.emit(d.type, d); };
   stream.onopen = () => ctx.emit('resume');
 }
 const invites = new Map();
-function onBattle(b) {
-  invites.get(b.id)?.remove(); invites.delete(b.id);
-  if (b.state === 'pending' && b.incoming) invites.set(b.id, toast(`${b.opponent.name} te défie au sudoku`, { ms: 6e4, action: 'Accepter', onaction: act(async () => { await api('POST', `/sudoku/battles/${b.id}/accept`); ctx.go('sudoku/battle/' + b.id); }) }));
-  else if (b.state === 'active' && b.startAt > b.now && !b.incoming && !document.hidden) ctx.go('sudoku/battle/' + b.id);
+function onBattle(b, game, api_, page) {
+  const k = page + b.id; invites.get(k)?.remove(); invites.delete(k);
+  if (b.state === 'pending' && b.incoming) invites.set(k, toast(`${b.opponent.name} te défie au ${game}`, { ms: 6e4, action: 'Accepter', onaction: act(async () => { await api('POST', `${api_}${b.id}/accept`); ctx.go(k); }) }));
+  else if (b.state === 'active' && b.startAt > b.now && !b.incoming && !document.hidden) ctx.go(k);
   else if (b.state === 'declined' && b.reason === 'declined' && !b.incoming) toast(`${b.opponent.name} a décliné le défi`);
 }
 async function boot() {

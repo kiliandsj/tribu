@@ -1,6 +1,7 @@
 import { h, api, icon, ibtn, act, clock, toast, plural, confirmSheet } from '../ui.js';
 import { fullscreen } from '../play.js';
 import { gainCard, gameLevel } from './progress.js';
+import { recent } from './history.js';
 import { shopArt } from '../scene.js';
 import { LENGTHS, TRIES, HINTS, plain } from '../shared/word.js';
 
@@ -51,7 +52,7 @@ async function lobby(host, ctx) {
     h('h2.sec', 'Comment jouer'), h('section.card.legend', h('p', `Trouve le mot en ${TRIES} essais. Les accents ne comptent pas.`), [['m2', 'E', 'Bien placée'], ['m1', 'T', 'Dans le mot, mais ailleurs'], ['m0', 'S', 'Absente du mot']].map(([c, l, x]) => h('div.row', h('div.wc', { class: c }, h('span', l)), x))),
     d.played > 0 && [h('h2.sec', 'Tes résultats'), h('div.figures.three', [[d.found, d.found > 1 ? 'mots trouvés' : 'mot trouvé'], [Math.round(d.found / d.played * 100) + ' %', 'de réussite'], [d.days, d.days > 1 ? 'jours de suite' : 'jour de suite']].map(([n, l]) => h('div', h('b', n), h('small', l)))),
       h('section.card.spread', { 'aria-label': 'Nombre de mots trouvés par nombre d’essais' }, d.spread.map((n, i) => h('div', h('span', plural(i + 1, 'essai')), h('i', { css: { width: n / top * 100 + '%' } }), h('b', n))))],
-    h('p.muted', 'Mots tirés de Lexique 3, base ouverte du français.')));
+    recent('word'), h('p.muted', 'Mots tirés de Lexique 3, base ouverte du français.')));
 }
 export default {
   ...SELF, id: 'word', path: 'mots', icon: 'note', color: 'teal',

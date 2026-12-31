@@ -10,7 +10,9 @@ import './modules/sudoku.js';
 import './modules/chess.js';
 import './modules/word.js';
 import './modules/geo.js';
+import './modules/long.js';
 import './modules/people.js';
+import './history.js';
 import { catchUp } from './progress.js';
 
 const PUBLIC = fileURLToPath(new URL('../public/', import.meta.url));

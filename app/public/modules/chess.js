@@ -1,6 +1,7 @@
 import { h, api, icon, ibtn, act, sheet, clock, toast, oops, select, field, plural } from '../ui.js';
 import { fullscreen } from '../play.js';
 import { gainCard, gameLevel } from './progress.js';
+import { recent } from './history.js';
 import { rookArt } from '../scene.js';
 import { Chess } from '../vendor/chess.js';
 
@@ -103,7 +104,7 @@ async function lobby(host, ctx) {
     d.board.length > 0 && [h('h2.sec', 'Classement du jour'), ranks(d.board)],
     h('h2.sec', 'À volonté'), h('section.card', box),
     h('h2.sec', 'Tes résultats'), h('div.figures', [[d.rating, 'cote'], [d.solved, 'sans faute'], [d.best, 'meilleure série'], [d.days, d.days > 1 ? 'jours de suite' : 'jour de suite']].map(([n, l]) => h('div', h('b', n), h('small', l)))),
-    h('p.muted', 'Les problèmes viennent de vraies parties jouées sur Lichess (domaine public).')));
+    recent('chess'), h('p.muted', 'Les problèmes viennent de vraies parties jouées sur Lichess (domaine public).')));
 }
 const SELF = { name: 'Échecs', titles: ['Pion', 'Cavalier', 'Fou', 'Tour', 'Dame', 'Roi'] };
 export default {

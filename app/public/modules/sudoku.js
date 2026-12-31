@@ -1,6 +1,7 @@
 import { h, api, icon, ibtn, act, sheet, confirmSheet, clock, toast, oops, select, field, form, plural, check } from '../ui.js';
 import { fullscreen } from '../play.js';
 import { gainCard, gameLevel } from './progress.js';
+import { recent } from './history.js';
 import { towerArt, levelArt } from '../scene.js';
 import { LEVELS, PEERS, UNITS, ROW, COL, BOX, hint } from '../shared/sudoku.js';
 const level = id => LEVELS.find(l => l.id === id)?.name || id;
@@ -174,7 +175,7 @@ async function lobby(host, ctx) {
         ibtn('trash', 'Supprimer cette partie', () => confirmSheet('Supprimer cette partie ?', 'La grille en cours sera perdue. Tes records ne changent pas.', 'Supprimer', async () => { await api('DELETE', '/sudoku/solo'); ctx.store.del('solo'); await draw(); }))),
       h('h2.sec', 'Nouvelle grille'), h('div.levels', LEVELS.map((l, i) => { const s = d.stats.find(x => x.level === l.id); return h('button.level', { onclick: start(l.id) }, levelArt(i + 1), h('span', h('b', l.name), h('small', l.desc), h('small.best', s ? `Record ${clock(s.best)}, ${plural(s.played, 'grille')}` : 'Pas encore jouée'))); })),
       h('h2.sec', 'Battle', h('small', `${plural(d.score.won, 'victoire')}, ${plural(d.score.lost, 'défaite')}`)),
-      d.opponents.length ? h('div.list', d.opponents.map(o => h('button.item', { onclick: () => challenge(o) }, h('span.av', { class: o.online ? 'on' : '' }, o.name[0].toUpperCase()), h('span.grow', h('b', o.name), h('small', `${o.online ? 'En ligne. ' : ''}${o.won + o.lost ? `Toi ${o.won}, ${o.name} ${o.lost}` : 'Aucune battle ensemble'}`)), h('span.go2', 'Défier')))) : h('p.muted', 'Personne à défier pour l’instant : il faut partager un groupe avec un autre joueur.')));
+      d.opponents.length ? h('div.list', d.opponents.map(o => h('button.item', { onclick: () => challenge(o) }, h('span.av', { class: o.online ? 'on' : '' }, o.name[0].toUpperCase()), h('span.grow', h('b', o.name), h('small', `${o.online ? 'En ligne. ' : ''}${o.won + o.lost ? `Toi ${o.won}, ${o.name} ${o.lost}` : 'Aucune battle ensemble'}`)), h('span.go2', 'Défier')))) : h('p.muted', 'Personne à défier pour l’instant : il faut partager un groupe avec un autre joueur.'), recent('sudoku')));
   }
   await draw(); const again = () => draw().catch(() => {}), off = [ctx.on('battle', again), ctx.on('resume', again)]; return () => off.forEach(f => f());
 }

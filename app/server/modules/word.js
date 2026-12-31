@@ -1,6 +1,6 @@
 // Mot caché : un mot du jour commun, et des mots à volonté. Le mot à trouver ne quitte jamais le serveur avant la fin.
 import { readFileSync } from 'node:fs';
-import { all, get, run, exec, tx } from '../db.js';
+import { all, get, run, exec, tx, addColumn } from '../db.js';
 import { need, defineModule, closeTo } from '../core.js';
 import { award, gameXp, today, shift } from '../progress.js';
 import { LENGTHS, TRIES, HINTS, plain, marks } from '../../public/shared/word.js';
@@ -10,6 +10,7 @@ exec(`CREATE TABLE IF NOT EXISTS word_games(user_id INTEGER NOT NULL REFERENCES 
 CREATE TABLE IF NOT EXISTS word_log(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users ON DELETE CASCADE, word TEXT NOT NULL, len INTEGER NOT NULL, tries INTEGER NOT NULL, hints INTEGER NOT NULL, solved INTEGER NOT NULL, daily INTEGER NOT NULL, at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS word_log_user ON word_log(user_id);`);
 
+addColumn('word_log', "guesses TEXT NOT NULL DEFAULT ''");
 const [answers, others] = readFileSync(new URL('../data/mots.txt', import.meta.url), 'utf8').trim().split('\n').map(l => l.split(' '));
 const NICE = new Map(answers.map(w => [plain(w), w])), KNOWN = new Set([...NICE.keys(), ...others]), BY = Object.fromEntries(LENGTHS.map(n => [n, [...NICE.keys()].filter(w => w.length === n)]));
 // De plus en plus long au fil de la semaine, du dimanche (8 lettres) au samedi.
@@ -42,8 +43,9 @@ const badges = [
   { id: 'wd7', name: 'Semaine de mots', desc: 'Trouver sept mots du jour de suite', icon: 'crown', xp: 100, goal: 7, n: longest },
   { id: 'w8', name: 'Grand mot', desc: 'Trouver un mot de huit lettres sans indice', icon: 'check', xp: 50, goal: 1, n: u => found(u, 'len=8 AND hints=0') },
 ];
+const history = (uid, before, n) => all('SELECT * FROM word_log WHERE user_id=? AND at<? ORDER BY at DESC LIMIT ?', uid, before, n).map(r => { const g = r.guesses || (r.daily && get(`SELECT guesses FROM word_games WHERE user_id=? AND ended=? AND slot<>'libre'`, uid, r.at)?.guesses) || ''; return { at: r.at, title: `${r.daily ? 'Mot du jour' : 'Mot à volonté'} : ${NICE.get(r.word) || r.word}`, text: r.solved ? `Trouvé en ${r.tries} essai${r.tries > 1 ? 's' : ''}${r.hints ? `, ${r.hints} indice${r.hints > 1 ? 's' : ''}` : ''}` : 'Pas trouvé', good: r.solved ? 1 : -1, more: g ? { rows: list(g).map(w => ({ w, m: marks(w, r.word) })) } : null }; });
 const rules = [...LENGTHS.map(n => [`Mot de ${n} lettres`, XP[n]]), ['Chaque indice', '−30 %'], ['Mot non trouvé', '20 % des XP'], ['Mot du jour trouvé', '+' + DAILY]];
-const W = defineModule({ id: 'word', name: 'Mot caché', game: true, badges, rules, home: u => { const f = game(u.id, 'libre'), d = game(u.id, today()); return { daily: done(d), started: !!d, len: dailyWord(today()).length, free: !!f && !f.ended && !!f.guesses, days: days(u.id) }; } });
+const W = defineModule({ id: 'word', name: 'Mot caché', game: true, badges, rules, history, home: u => { const f = game(u.id, 'libre'), d = game(u.id, today()); return { daily: done(d), started: !!d, len: dailyWord(today()).length, free: !!f && !f.ended && !!f.guesses, days: days(u.id) }; } });
 
 W('GET', '/api/word', ({ user }) => {
   const uid = user.id, f = game(uid, 'libre'), n = num('SELECT count(*) n FROM word_log WHERE user_id=?', uid);
@@ -65,7 +67,7 @@ W('POST', '/api/word/:slot/:action', ({ user, p, body }) => {
   const save = f => { Object.assign(g, f); run('UPDATE word_games SET guesses=?,hints=?,ended=?,solved=? WHERE user_id=? AND slot=?', g.guesses, g.hints, g.ended ?? null, g.solved, user.id, slot); };
   const finish = solved => tx(() => {
     save({ ended: Date.now(), solved: solved ? 1 : 0 }); const tries = list(g.guesses).length, daily = slot !== 'libre';
-    run('INSERT INTO word_log(user_id,word,len,tries,hints,solved,daily,at) VALUES(?,?,?,?,?,?,?,?)', user.id, g.word, g.word.length, tries, list(g.hints).length, g.solved, daily ? 1 : 0, g.ended);
+    run('INSERT INTO word_log(user_id,word,len,tries,hints,solved,daily,at,guesses) VALUES(?,?,?,?,?,?,?,?,?)', user.id, g.word, g.word.length, tries, list(g.hints).length, g.solved, daily ? 1 : 0, g.ended, g.guesses);
     return { ...view(g, user), gain: solved || tries >= TRIES ? award(user.id, 'word', daily ? 'Mot du jour' : `Mot de ${g.word.length} lettres`, parts(g, daily)) : null };
   });
   if (p.action === 'giveup') return finish(false);

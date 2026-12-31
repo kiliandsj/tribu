@@ -11,6 +11,8 @@ CREATE TABLE IF NOT EXISTS chess_seen(user_id INTEGER NOT NULL REFERENCES users 
 CREATE TABLE IF NOT EXISTS chess_daily(day TEXT NOT NULL, user_id INTEGER NOT NULL REFERENCES users ON DELETE CASCADE, step INTEGER NOT NULL DEFAULT 1, errors INTEGER NOT NULL DEFAULT 0,
   hints INTEGER NOT NULL DEFAULT 0, started INTEGER NOT NULL, ended INTEGER, solved INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(day,user_id)) WITHOUT ROWID;`);
 
+exec(`CREATE TABLE IF NOT EXISTS chess_log(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users ON DELETE CASCADE, pid TEXT NOT NULL, clean INTEGER NOT NULL, shown INTEGER NOT NULL, rating INTEGER NOT NULL, change INTEGER NOT NULL, at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS chess_log_user ON chess_log(user_id,at);`);
 const [head, ...rows] = readFileSync(new URL('../data/echecs.txt', import.meta.url), 'utf8').trim().split('\n');
 const TAGS = head.split(' '), P = rows.map(r => { const [id, fen, moves, rating, tags] = r.split('|'); return { id, fen: fen + ' 0 1', moves: moves.split(' '), rating: +rating, tags: [...tags].map(c => TAGS[parseInt(c, 36)]) }; });
 const byId = new Map(P.map(p => [p.id, p]));
@@ -49,8 +51,13 @@ const badges = [
   { id: 'cdim', name: 'Roi du dimanche', desc: 'Résoudre sans faute le problème du dimanche, le plus corsé', icon: 'check', xp: 50, goal: 1, n: u => num(`SELECT count(*) n FROM chess_daily WHERE user_id=? AND solved=1 AND errors+hints=0 AND strftime('%w',day)='0'`, u) },
 ];
 const past = uid => 10 * stat(uid, 'solved') + DAILY * num('SELECT count(*) n FROM chess_daily WHERE user_id=? AND solved=1', uid);
+function history(uid, before, n) {
+  const days = all('SELECT * FROM chess_daily WHERE user_id=? AND ended IS NOT NULL AND ended<? ORDER BY ended DESC LIMIT ?', uid, before, n).map(d => { const p = dailyFor(d.day), s = Math.round((d.ended - d.started) / 1000), e = d.errors + d.hints; return { at: d.ended, title: 'Problème du jour', text: d.solved ? `${e ? 'Résolu avec aide ou erreur' : 'Sans faute'}, ${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')}` : 'Solution consultée', good: d.solved ? e ? 0 : 1 : -1, more: { href: 'https://lichess.org/training/' + p.id } }; });
+  const free = all('SELECT * FROM chess_log WHERE user_id=? AND at<? ORDER BY at DESC LIMIT ?', uid, before, n).map(r => ({ at: r.at, title: 'Problème ' + KIND[kind(byId.get(r.pid)?.rating ?? 0)], text: `${r.clean ? 'Sans faute' : r.shown ? 'Solution consultée' : 'Résolu avec aide ou erreur'}, cote ${r.rating} (${r.change < 0 ? '−' : '+'}${Math.abs(r.change)})`, good: r.clean ? 1 : r.shown ? -1 : 0, more: { href: 'https://lichess.org/training/' + r.pid } }));
+  return [...days, ...free].sort((a, b) => b.at - a.at).slice(0, n);
+}
 const rules = [...Object.keys(XP).map(k => ['Problème ' + KIND[k], XP[k]]), ['Avec aide ou erreur', '40 % des XP'], ['Problème du jour', '+' + DAILY]];
-const C = defineModule({ id: 'chess', name: 'Échecs', game: true, badges, past, rules, home: u => { const d = daily(today(), u.id), m = me(u); return { daily: done(d), started: !!d, rating: m.rating, solved: m.solved, days: days(u.id) }; } });
+const C = defineModule({ id: 'chess', name: 'Échecs', game: true, badges, past, rules, history, home: u => { const d = daily(today(), u.id), m = me(u); return { daily: done(d), started: !!d, rating: m.rating, solved: m.solved, days: days(u.id) }; } });
 
 C('GET', '/api/chess', ({ user }) => { const m = me(user), p = dailyFor(today()); return { day: today(), xp: gameXp(user.id, 'chess'), rating: m.rating, played: m.played, solved: m.solved, streak: m.streak, best: m.best, days: days(user.id), daily: done(daily(today(), user.id)), board: board(user), level: p.rating }; });
 
@@ -88,5 +95,5 @@ C('POST', '/api/chess/next', ({ user, body }) => {
   const p = list[Math.floor(Math.random() * list.length)]; run('UPDATE chess_users SET issued=? WHERE user_id=?', p.id, user.id);
   return { id: p.id, fen: p.fen, moves: p.moves, rating: p.rating, tags: p.tags, me: m.rating };
 });
-C('POST', '/api/chess/result', ({ user, body }) => { const m = me(user); if (!m.issued || m.issued !== body.id) return { rating: m.rating, change: 0, streak: m.streak }; const p = byId.get(m.issued); return tx(() => ({ ...finish(user, p, body.clean === true), gain: body.shown === true ? null : award(user.id, 'chess', 'Problème ' + KIND[kind(p.rating)], parts(p, body.clean === true)) })); });
+C('POST', '/api/chess/result', ({ user, body }) => { const m = me(user); if (!m.issued || m.issued !== body.id) return { rating: m.rating, change: 0, streak: m.streak }; const p = byId.get(m.issued); return tx(() => { const f = finish(user, p, body.clean === true); run('INSERT INTO chess_log(user_id,pid,clean,shown,rating,change,at) VALUES(?,?,?,?,?,?,?)', user.id, p.id, body.clean === true ? 1 : 0, body.shown === true ? 1 : 0, f.rating, f.change, Date.now()); return { ...f, gain: body.shown === true ? null : award(user.id, 'chess', 'Problème ' + KIND[kind(p.rating)], parts(p, body.clean === true)) }; }); });
 C('GET', '/api/chess/themes', () => { const n = {}; for (const p of P) for (const t of p.tags) { const l = Object.keys(LEVELS).find(k => p.rating < LEVELS[k][1]); ((n[t] ??= {})[l] = (n[t][l] || 0) + 1); } return n; });

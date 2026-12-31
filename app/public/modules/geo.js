@@ -1,6 +1,7 @@
 import { h, api, icon, ibtn, act, clock, oops, plural } from '../ui.js';
 import { fullscreen } from '../play.js';
 import { gainCard, gameLevel } from './progress.js';
+import { recent } from './history.js';
 import { globeArt } from '../scene.js';
 import { QUIZZES, MODES, POINTS } from '../shared/geo.js';
 
@@ -78,7 +79,7 @@ async function lobby(host, ctx) {
       h('div', h('div.chips.wrap', MODES.map(x => h('button.chip', { 'aria-pressed': String(x.id === mode), onclick: () => { mode = x.id; draw(); } }, x.name))), h('p.muted', m.desc)), h('button.btn.main.wide', { onclick: () => { ctx.store.set('geo', { quiz, mode }); ctx.go('carte/jouer'); } }, icon('play'), 'Jouer'));
     rec.replaceChildren(h('h2.sec', 'Records', h('small', `${QUIZZES.find(q => q.id === quiz).name}, ${m.name.toLowerCase()}`)), b.length ? ranks(b) : h('p.muted', 'Personne n’a encore joué cette carte à ce niveau.'));
   }
-  draw(); host.append(ctx.page('Géographie', { back: ctx.gamesOnly() ? '' : 'jeux' }, gameLevel(SELF, d.xp, true), box, rec, h('p.muted', 'Contours : IGN, Admin Express, édition 2018. Outre-mer et petite couronne sont agrandis.')));
+  draw(); host.append(ctx.page('Géographie', { back: ctx.gamesOnly() ? '' : 'jeux' }, gameLevel(SELF, d.xp, true), box, rec, recent('geo'), h('p.muted', 'Contours : IGN, Admin Express, édition 2018. Outre-mer et petite couronne sont agrandis.')));
 }
 export default {
   ...SELF, id: 'geo', path: 'carte', icon: 'map', color: 'amber',

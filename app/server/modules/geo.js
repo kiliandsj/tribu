@@ -1,7 +1,7 @@
 // Géographie : retrouver régions et départements sur la carte.
 import { readFileSync } from 'node:fs';
 import { randomInt } from 'node:crypto';
-import { all, get, run, exec, tx } from '../db.js';
+import { all, get, run, exec, tx, addColumn } from '../db.js';
 import { need, defineModule, closeTo } from '../core.js';
 import { award, gameXp, today } from '../progress.js';
 import { QUIZZES, MODES, POINTS } from '../../public/shared/geo.js';
@@ -9,6 +9,7 @@ import { QUIZZES, MODES, POINTS } from '../../public/shared/geo.js';
 exec(`CREATE TABLE IF NOT EXISTS geo_run(user_id INTEGER PRIMARY KEY REFERENCES users ON DELETE CASCADE, quiz TEXT NOT NULL, mode TEXT NOT NULL, ids TEXT NOT NULL, started INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS geo_games(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users ON DELETE CASCADE, quiz TEXT NOT NULL, mode TEXT NOT NULL, points INTEGER NOT NULL, errors INTEGER NOT NULL, seconds INTEGER NOT NULL, day TEXT NOT NULL, at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS geo_user ON geo_games(user_id,quiz,mode);`);
+addColumn('geo_games', "missed TEXT NOT NULL DEFAULT ''");
 const MAP = JSON.parse(readFileSync(new URL('../../public/maps/france.json', import.meta.url), 'utf8')), CODES = { reg: Object.keys(MAP.reg), dep: Object.keys(MAP.dep) };
 const num = (sql, ...a) => get(sql, ...a)?.n || 0, played = (uid, w = '1') => num(`SELECT count(*) n FROM geo_games WHERE user_id=? AND ${w}`, uid);
 const badges = [
@@ -22,8 +23,9 @@ const badges = [
   { id: 'gsf', name: 'Boussole interne', desc: 'Vingt départements sans frontières, sans erreur', icon: 'target', xp: 100, goal: 1, n: u => played(u, `quiz='dep20' AND mode='expert' AND errors=0`) },
 ];
 const AGAIN = 2; // au-delà, la même carte rapporte moitié moins ce jour-là
+const history = (uid, before, n) => all('SELECT * FROM geo_games WHERE user_id=? AND at<? ORDER BY at DESC LIMIT ?', uid, before, n).map(r => { const q = QUIZZES.find(q => q.id === r.quiz), m = MODES.find(m => m.id === r.mode); return { at: r.at, title: `${q.name}, ${m.name.toLowerCase()}`, text: `${Math.round(r.points / q.count)} %, ${r.errors ? `${r.errors} erreur${r.errors > 1 ? 's' : ''}` : 'sans faute'}, ${Math.floor(r.seconds / 60)} min ${String(r.seconds % 60).padStart(2, '0')}`, good: r.errors ? 0 : 1, more: r.missed ? { text: 'À revoir : ' + r.missed + '.' } : null }; });
 const rules = [...QUIZZES.map(q => [q.name, q.xp]), ['Découverte', '−20 %'], ['Sans frontières', '+30 %'], ['Erreurs', 'selon les points perdus'], ['Même carte plus de deux fois par jour', 'moitié moins']];
-const G = defineModule({ id: 'geo', name: 'Géographie', game: true, badges, rules, home: u => ({ played: played(u.id), regions: num(`SELECT max(points) n FROM geo_games WHERE user_id=? AND quiz='reg'`, u.id) }) });
+const G = defineModule({ id: 'geo', name: 'Géographie', game: true, badges, rules, history, home: u => ({ played: played(u.id), regions: num(`SELECT max(points) n FROM geo_games WHERE user_id=? AND quiz='reg'`, u.id) }) });
 
 const boardOf = (u, quiz, mode) => { const near = closeTo(u), seen = new Set(); return all('SELECT g.user_id, g.points, g.errors, g.seconds, u.name, u.is_admin FROM geo_games g JOIN users u ON u.id=g.user_id WHERE g.quiz=? AND g.mode=? AND u.disabled=0 ORDER BY g.points DESC, g.seconds, g.id', quiz, mode).filter(r => !seen.has(r.user_id) && seen.add(r.user_id) && near({ id: r.user_id, is_admin: r.is_admin })).slice(0, 20).map(r => ({ name: r.name, me: r.user_id === u.id, points: r.points, errors: r.errors, seconds: r.seconds })); };
 G('GET', '/api/geo', ({ user }) => ({ xp: gameXp(user.id, 'geo'), played: played(user.id), boards: Object.fromEntries(QUIZZES.flatMap(q => MODES.map(m => [q.id + ':' + m.id, boardOf(user, q.id, m.id)]))) }));
@@ -40,7 +42,7 @@ G('POST', '/api/geo/finish', ({ user, body }) => {
   const q = QUIZZES.find(q => q.id === r.quiz), m = MODES.find(m => m.id === r.mode), x = q.xp * m.factor, part = points / (100 * ids.length), old = get('SELECT points, seconds FROM geo_games WHERE user_id=? AND quiz=? AND mode=? ORDER BY points DESC, seconds LIMIT 1', user.id, q.id, m.id);
   return tx(() => {
     const again = num('SELECT count(*) n FROM geo_games WHERE user_id=? AND quiz=? AND mode=? AND day=?', user.id, q.id, m.id, today()) >= AGAIN;
-    run('DELETE FROM geo_run WHERE user_id=?', user.id); run('INSERT INTO geo_games(user_id,quiz,mode,points,errors,seconds,day,at) VALUES(?,?,?,?,?,?,?,?)', user.id, q.id, m.id, points, errors, seconds, today(), now);
+    run('DELETE FROM geo_run WHERE user_id=?', user.id); run('INSERT INTO geo_games(user_id,quiz,mode,points,errors,seconds,day,at,missed) VALUES(?,?,?,?,?,?,?,?,?)', user.id, q.id, m.id, points, errors, seconds, today(), now, ids.filter((_, i) => tries[i]).map(i => MAP[q.layer][i].n).join(', '));
     const gain = award(user.id, 'geo', `${q.name}, ${m.name.toLowerCase()}`, [[q.name, q.xp], [m.name, x - q.xp], ['Erreurs', -x * (1 - part)], ['Carte rejouée', again ? -x * part / 2 : 0]]);
     return { points, max: 100 * ids.length, errors, seconds, record: !old || points > old.points || (points === old.points && seconds < old.seconds), first: !old, gain, board: boardOf(user, q.id, m.id) };
   });
