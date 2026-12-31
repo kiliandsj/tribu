@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import test from 'node:test'; import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process'; import { mkdtempSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path';
 import { Chess } from '../public/vendor/chess.js';
@@ -91,7 +92,10 @@ test('géographie : cartes complètes, points, records', async () => {
   await B.no(403, 'GET', '/geo'); await A.no(400, 'POST', '/geo/start', { quiz: 'x', mode: 'normal' }); const s = await A.ok('POST', '/geo/start', { quiz: 'reg', mode: 'expert' }); assert.equal(new Set(s.ids).size, 18);
   await A.no(400, 'POST', '/geo/finish', { key: s.key, misses: {} }); await A.no(409, 'POST', '/geo/finish', { key: 1 }); await new Promise(r => setTimeout(r, 9050));
   const f = await A.ok('POST', '/geo/finish', { key: s.key, misses: { [s.ids[0]]: 1, [s.ids[1]]: 3 } }); assert.equal(f.points, 1650); assert.equal(f.errors, 4); assert.equal(f.record, true); assert.deepEqual(f.gain.lines.slice(0, 3), [['Les régions', 20], ['Sans frontières', 6], ['Erreurs', -2]]); assert.equal(f.board[0].me, true);
-  await A.no(409, 'POST', '/geo/finish', { key: s.key, misses: {} }); assert.equal((await A.ok('POST', '/geo/start', { quiz: 'dep', mode: 'facile' })).ids.length, 101);
+  await A.no(409, 'POST', '/geo/finish', { key: s.key, misses: {} });
+  const riv = await A.ok('POST', '/geo/start', { quiz: 'riv', mode: 'normal' }); assert.equal(riv.ids.length, 12); assert.ok(riv.ids.includes('loire') && !riv.ids.includes('marne'));
+  const map = JSON.parse(readFileSync(new URL('../public/maps/france.json', import.meta.url), 'utf8')), v = await A.ok('POST', '/geo/start', { quiz: 'city', mode: 'normal' }), pins = Object.fromEntries(v.ids.map(i => [i, [map.city[i].x, map.city[i].y]])); assert.equal(v.ids.length, 20);
+  pins[v.ids[0]][0] += 100 / map.km; delete pins[v.ids[1]]; pins[v.ids[2]] = ['x', null]; await new Promise(r => setTimeout(r, 10050)); const w = await A.ok('POST', '/geo/finish', { key: v.key, pins }); assert.equal(w.points, 1737); assert.equal(w.errors, 205); assert.equal(w.gain.lines.find(l => l[0] === 'Distances')[1], -3); assert.equal((await A.ok('POST', '/geo/start', { quiz: 'dep', mode: 'facile' })).ids.length, 101);
 });
 test('mot le plus long : tirage, série, dictionnaire', async () => {
   const E = new C('8.8.4.4'); await E.ok('POST', '/login', { name: 'Eve', code: '482913' }); await B.no(403, 'GET', '/long');

@@ -7,14 +7,14 @@ import { LEVELS, PEERS, UNITS, ROW, COL, BOX, hint } from '../shared/sudoku.js';
 const level = id => LEVELS.find(l => l.id === id)?.name || id;
 
 // ---- Grille et pavé, communs au jeu seul et à l'Arène ----
-function board({ puzzle, onDigit, tools }) {
+function board({ puzzle, onDigit, tools = [], wipe }) {
   const s = { grid: [...puzzle], notes: new Array(81).fill(0), wrong: new Set(), sel: puzzle.indexOf('0'), pen: false, locked: false };
   const cells = [...puzzle].map((_, i) => h('button.cell', { role: 'gridcell', tabindex: -1, onclick: () => { s.sel = i; draw(); } }));
   const el = h('div.board', { role: 'grid', 'aria-label': 'Grille de sudoku', tabindex: 0 }, cells);
   const keys = Array.from({ length: 9 }, (_, d) => h('button.key', { onclick: () => press(d + 1) }, h('b', d + 1), h('small')));
   const penBtn = h('button.tool', { 'aria-pressed': 'false', onclick: () => setPen(!s.pen) }, icon('pencil'), h('span', 'Notes'));
   const setPen = v => { s.pen = v; penBtn.setAttribute('aria-pressed', String(v)); pad.classList.toggle('pen', v); };
-  const pad = h('div.pad', h('div.tools', penBtn, tools), h('div.keys', keys));
+  const pad = h('div.pad', h('div.tools', penBtn, tools), h('div.keys', keys, h('button.key.wipe', { onclick: () => { if (!s.locked) wipe(s.sel); }, 'aria-label': 'Effacer', title: 'Effacer' }, icon('erase'))));
   function press(d) {
     if (s.locked || s.sel < 0) return; const i = s.sel;
     if (puzzle[i] !== '0') return;
@@ -70,7 +70,7 @@ async function solo(host, ctx) {
       if (pen) { if (b.s.grid[i] !== '0') return; snap(); b.s.notes[i] ^= 1 << (d - 1); b.draw(); later(); }
       else if (b.s.grid[i] === String(d)) wipe(); else set(i, d);
     },
-    tools: [h('button.tool', { onclick: () => wipe() }, icon('erase'), h('span', 'Effacer')), h('button.tool', { onclick: () => back() }, icon('undo'), h('span', 'Annuler')), h('button.tool', { onclick: () => tip() }, icon('bulb'), h('span', 'Indice'))],
+    wipe: () => wipe(), tools: [h('button.tool', { onclick: () => back() }, icon('undo'), h('span', 'Annuler')), h('button.tool', { onclick: () => tip() }, icon('bulb'), h('span', 'Indice'))],
   });
   function wipe() { const i = b.s.sel; if (b.s.locked || i < 0 || g.puzzle[i] !== '0' || (b.s.grid[i] === '0' && !b.s.notes[i])) return; snap(); b.s.grid[i] = '0'; b.s.notes[i] = 0; wrong(); b.draw(); later(); }
   function back() { if (b.s.locked) return; const u = undo.pop(); if (!u) return; [b.s.grid, b.s.notes] = u; wrong(); b.draw(); later(); }
@@ -108,7 +108,7 @@ const arena = {
   say: 'Même grille pour tous, une erreur coûte 10 secondes',
   open({ v, send, now }) {
     let m = v.mine, busy = false, queue = [], dead = false; const help = h('p.help', { role: 'status' }), veil = h('div.veil', { hidden: true });
-    const b = board({ puzzle: m.puzzle, tools: [h('button.tool', { onclick: () => { if (b.s.sel >= 0 && !b.s.locked) { b.s.notes[b.s.sel] = 0; b.draw(); } } }, icon('erase'), h('span', 'Effacer les notes'))], onDigit(i, d, pen) { if (b.s.grid[i] !== '0') return; if (pen) { b.s.notes[i] ^= 1 << (d - 1); b.draw(); } else { queue.push([i, d]); pump(); } } });
+    const b = board({ puzzle: m.puzzle, wipe: i => { if (i >= 0) { b.s.notes[i] = 0; b.draw(); } }, onDigit(i, d, pen) { if (b.s.grid[i] !== '0') return; if (pen) { b.s.notes[i] ^= 1 << (d - 1); b.draw(); } else { queue.push([i, d]); pump(); } } });
     async function pump() { // les coups partent un par un : l'ordre d'arrivée au serveur fait foi
       if (busy) return; busy = true;
       while (queue.length && !dead) { const [cell, value] = queue.shift(); if (b.s.grid[cell] !== '0') continue;

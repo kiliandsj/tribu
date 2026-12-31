@@ -6,3 +6,4 @@
 - Polices Bricolage Grotesque et Figtree : OFL.
 - Listes de mots (`app/server/data/mots.txt` et `lettres.txt`) : tirée de [Lexique 3.83](http://www.lexique.org/) de Boris New et Christophe Pallier, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Adaptation : tri par longueur et fréquence, sélection des mots courants. Ces fichiers sont diffusés sous la même licence.
 - Carte de France (`app/public/maps/france.json`) : contours [IGN Admin Express](https://geoservices.ign.fr/adminexpress), édition 2018, [Licence Ouverte](https://www.etalab.gouv.fr/licence-ouverte-open-licence), via [france-geojson](https://github.com/gregoiredavid/france-geojson). Projetés en Lambert 93 et simplifiés.
+- Fleuves et rivières de la carte : [Natural Earth](https://www.naturalearthdata.com/) 1:10 m, domaine public. Position des villes : [GeoNames](https://www.geonames.org/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

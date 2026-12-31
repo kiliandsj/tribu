@@ -4,9 +4,9 @@ import { h, icon, ibtn } from './ui.js';
 export function daylight(ctx) {
   const system = matchMedia('(prefers-color-scheme: dark)'), metas = [...document.querySelectorAll('meta[name=theme-color]')], before = metas.map(m => m.content), b = h('button.ib', { onclick: () => { ctx.store.set('day', !day()); paint(); } });
   const day = () => ctx.store.get('day') ?? !system.matches;
-  function paint() { const d = day(), label = d ? 'Passer en mode nuit' : 'Passer en mode jour'; document.body.classList.toggle('day', d); document.body.classList.toggle('dark', !d); b.replaceChildren(icon(d ? 'moon' : 'sun')); b.title = label; b.setAttribute('aria-label', label); metas.forEach(m => { m.content = d ? '#dde5ef' : '#12143a'; }); }
+  function paint() { const d = day(), label = d ? 'Passer en mode nuit' : 'Passer en mode jour'; document.body.classList.toggle('day', d); document.body.classList.toggle('dark', !d); document.documentElement.style.background = d ? '#dde5ef' : '#12143a'; b.replaceChildren(icon(d ? 'moon' : 'sun')); b.title = label; b.setAttribute('aria-label', label); metas.forEach(m => { m.content = d ? '#dde5ef' : '#12143a'; }); }
   paint(); system.addEventListener('change', paint);
-  return { button: b, off: () => { system.removeEventListener('change', paint); metas.forEach((m, i) => { m.content = before[i]; }); } };
+  return { button: b, off: () => { system.removeEventListener('change', paint); metas.forEach((m, i) => { m.content = before[i]; }); document.documentElement.style.background = ''; } };
 }
 export function fullscreen(ctx) {
   const light = daylight(ctx);
