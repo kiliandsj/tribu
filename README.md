@@ -1,6 +1,6 @@
 # Tribu
 
-Application web auto-hébergée pour la famille et les amis : sudoku (solo et battle à deux), problèmes d'échecs, mot caché, mot le plus long (solo et battle), géographie de la France, anniversaires partagés et arbre généalogique avec photos et notes. Elle s'installe sur téléphone et tablette, et s'utilise aussi sur PC. Le compte principal choisit les services et les groupes de chaque personne.
+Application web auto-hébergée pour la famille et les amis : sudoku, problèmes d'échecs, mot caché, mot le plus long, géographie de la France, parties à plusieurs dans l'Arène, anniversaires partagés et arbre généalogique avec photos et notes. Elle s'installe sur téléphone et tablette, et s'utilise aussi sur PC. Le compte principal choisit les services et les groupes de chaque personne.
 
 Node.js et SQLite. Rien à installer : la seule bibliothèque externe, chess.js, est incluse.
 
@@ -44,6 +44,10 @@ Il n'y a pas de récupération par e-mail du mot de passe principal.
 ### Progression (XP) d'un jeu
 
 `app/server/progress.js` gère XP, niveaux, rangs, succès et classement. Un nouveau jeu s'y relie en appelant `award(utilisateur, jeu, libellé, lignes)` à la fin d'une partie et en ajoutant `badges`, `past`, `rules` et `history` (voir `app/server/history.js`) à `defineModule` ; côté interface, il exporte `titles` (six titres) et affiche `gainCard`. Repère d'équilibre : 10 XP par minute de jeu.
+
+### Jeu à plusieurs (l'Arène)
+
+`app/server/arena.js` gère salons, invitations, départs, classement et XP. Un jeu s'y branche avec un objet `arena` passé à `defineModule` (le contrat est décrit en tête du fichier) et, côté interface, un objet `arena` avec `say` et `open()`.
 
 ## Tests
 

@@ -1,4 +1,4 @@
-// Moteur de sudoku partagé par le serveur (génération, battles) et le navigateur (indices).
+// Moteur de sudoku partagé par le serveur (génération, vérification) et le navigateur (indices).
 // Une grille est une chaîne de 81 caractères, « 0 » pour une case vide.
 export const LEVELS = [
   { id: 'facile', name: 'Facile', desc: 'Candidats uniques, beaucoup d’indices' },

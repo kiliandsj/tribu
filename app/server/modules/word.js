@@ -1,5 +1,6 @@
 // Mot caché : un mot du jour commun, et des mots à volonté. Le mot à trouver ne quitte jamais le serveur avant la fin.
 import { readFileSync } from 'node:fs';
+import { randomInt } from 'node:crypto';
 import { all, get, run, exec, tx, addColumn } from '../db.js';
 import { need, defineModule, closeTo } from '../core.js';
 import { award, gameXp, today, shift } from '../progress.js';
@@ -44,8 +45,20 @@ const badges = [
   { id: 'w8', name: 'Grand mot', desc: 'Trouver un mot de huit lettres sans indice', icon: 'check', xp: 50, goal: 1, n: u => found(u, 'len=8 AND hints=0') },
 ];
 const history = (uid, before, n) => all('SELECT * FROM word_log WHERE user_id=? AND at<? ORDER BY at DESC LIMIT ?', uid, before, n).map(r => { const g = r.guesses || (r.daily && get(`SELECT guesses FROM word_games WHERE user_id=? AND ended=? AND slot<>'libre'`, uid, r.at)?.guesses) || ''; return { at: r.at, title: `${r.daily ? 'Mot du jour' : 'Mot à volonté'} : ${NICE.get(r.word) || r.word}`, text: r.solved ? `Trouvé en ${r.tries} essai${r.tries > 1 ? 's' : ''}${r.hints ? `, ${r.hints} indice${r.hints > 1 ? 's' : ''}` : ''}` : 'Pas trouvé', good: r.solved ? 1 : -1, more: g ? { rows: list(g).map(w => ({ w, m: marks(w, r.word) })) } : null }; });
-const rules = [...LENGTHS.map(n => [`Mot de ${n} lettres`, XP[n]]), ['Chaque indice', '−30 %'], ['Mot non trouvé', '20 % des XP'], ['Mot du jour trouvé', '+' + DAILY]];
-const W = defineModule({ id: 'word', name: 'Mot caché', game: true, badges, rules, history, home: u => { const f = game(u.id, 'libre'), d = game(u.id, today()); return { daily: done(d), started: !!d, len: dailyWord(today()).length, free: !!f && !f.ended && !!f.guesses, days: days(u.id) }; } });
+const rules = [...LENGTHS.map(n => [`Mot de ${n} lettres`, XP[n]]), ['Chaque indice', '−30 %'], ['Mot non trouvé', '20 % des XP'], ['Mot du jour trouvé', '+' + DAILY], ['Adversaires battus dans l’Arène', 'jusqu’à +30 %']];
+// ---- Arène : même mot pour tous, sans indice. Le moins d'essais gagne, puis le plus rapide ----
+const mmss = ms => `${Math.floor(ms / 6e4)} min ${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`, greens = (d, p) => Math.max(0, ...p.data.w.map(x => [...marks(x, d.word)].filter(m => m === '2').length));
+const arena = {
+  choices: LENGTHS.map(n => [String(n), `${n} lettres`]), first: '6', minutes: 10, setup: n => { const l = BY[Number(n)], day = dailyWord(today()); let w; do w = l[randomInt(l.length)]; while (w === day); return { word: w }; }, seat: () => ({ w: [], ok: false }),
+  play(d, p, { body, now }) {
+    const w = plain(body.word || ''); need(/^[a-z]+$/.test(w) && w.length === d.word.length, 400, `Il faut ${d.word.length} lettres.`); if (!KNOWN.has(w)) return { idle: true, refused: 'Mot absent du dictionnaire' }; if (p.data.w.includes(w)) return { idle: true, refused: 'Mot déjà essayé' };
+    p.data.w.push(w); p.data.ok = w === d.word; if (p.data.ok || p.data.w.length >= TRIES) p.done = now; return { ok: true };
+  },
+  look: (d, p, { over }) => ({ len: d.word.length, rows: p.data.w.map(w => ({ w, m: marks(w, d.word) })), hints: {}, done: p.done || over ? { solved: p.data.ok } : null, word: p.done || over ? NICE.get(d.word) || d.word : null }),
+  rate(d, p, { start }) { const n = p.data.w.length; return p.data.ok ? { sort: [1, -n, -p.done], value: `${n} essai${n > 1 ? 's' : ''}`, note: mmss(p.done - start) } : { sort: [0, greens(d, p)], value: p.done ? 'Pas trouvé' : `essai ${Math.min(TRIES, n + 1)}`, note: p.done ? null : `${greens(d, p)} bien placée${greens(d, p) > 1 ? 's' : ''}` }; },
+  reward: (d, p) => p.data.ok ? [[`Mot de ${d.word.length} lettres`, XP[d.word.length]]] : p.done ? [['Mot non trouvé', XP[d.word.length] * LOST]] : [],
+};
+const W = defineModule({ id: 'word', name: 'Mot caché', game: true, badges, rules, history, arena, home: u => { const f = game(u.id, 'libre'), d = game(u.id, today()); return { daily: done(d), started: !!d, len: dailyWord(today()).length, free: !!f && !f.ended && !!f.guesses, days: days(u.id) }; } });
 
 W('GET', '/api/word', ({ user }) => {
   const uid = user.id, f = game(uid, 'libre'), n = num('SELECT count(*) n FROM word_log WHERE user_id=?', uid);

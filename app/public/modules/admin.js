@@ -29,7 +29,7 @@ export default async function admin(host, _, ctx) {
       !u.is_admin && h('div.actions',
         h('button.btn', { onclick: act(async () => { const r = await api('POST', `/admin/users/${u.id}/reset`); s.close(); share(r, 'Nouveau mot de passe', `Envoie ce lien à ${u.name} pour choisir un nouveau mot de passe.`); }) }, 'Réinitialiser le mot de passe'),
         h('button.btn', { onclick: act(async () => { await api('PUT', '/admin/users/' + u.id, { disabled: !u.disabled }); s.close(); draw(); }) }, u.disabled ? 'Réactiver' : 'Suspendre'),
-        h('button.btn.danger', { onclick: () => { s.close(); confirmSheet(`Supprimer ${u.name} ?`, 'Son compte, ses parties et ses battles seront effacés. Les anniversaires et les fiches de l’arbre restent.', 'Supprimer', async () => { await api('DELETE', '/admin/users/' + u.id); draw(); }); } }, 'Supprimer')));
+        h('button.btn.danger', { onclick: () => { s.close(); confirmSheet(`Supprimer ${u.name} ?`, 'Son compte, ses parties et ses résultats seront effacés. Les anniversaires et les fiches de l’arbre restent.', 'Supprimer', async () => { await api('DELETE', '/admin/users/' + u.id); draw(); }); } }, 'Supprimer')));
   }
   function group(g) {
     const n = input({ required: true, maxlength: 40, value: g?.name || '' });

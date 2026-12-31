@@ -1,0 +1,103 @@
+// L'Arène : les parties à plusieurs. Une décision par écran : ouvrir ou rejoindre, choisir qui, choisir quoi, jouer.
+import { h, api, icon, ibtn, act, sheet, confirmSheet, toast, oops, clock, plural } from '../ui.js';
+import { fullscreen } from '../play.js';
+import { gainCard, confetti } from './progress.js';
+import { arenaArt } from '../scene.js';
+
+const nth = n => n === 1 ? '1er' : n + 'e', face = (n, o = {}) => h('span.token', { class: (o.online === false ? 'away ' : '') + (o.cls || '') }, n[0].toUpperCase());
+const names = l => l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + ' et ' + l.at(-1);
+const asks = new Map(); // invitations affichées en haut de l'écran
+const world = on => { document.body.classList.toggle('arena', on); };
+const calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
+
+// Monument dans l'espace Jeux : rien d'autre que son nom, sauf si on t'y attend.
+export function monument(a) {
+  if (!a) return null; const inv = a.invites[0], live = a.room?.live;
+  return h('a.monument', { href: live ? '#/arene/partie/' + live : '#/arene', class: inv || live ? 'lit' : '' }, arenaArt(inv || live || a.room), h('span.plate', h('b', 'L’Arène'), h('span', live ? 'Ta partie t’attend' : inv ? `${inv.host} t’y attend` : a.room ? 'Ton salon est ouvert' : 'Jouer à plusieurs')));
+}
+export const arenaPlace = a => a && (a.room?.live ? { text: 'Arène : ta partie t’attend', action: ['Rejoindre', 'arene/partie/' + a.room.live] } : a.invites.length ? { text: `${a.invites[0].host} t’attend dans l’Arène`, action: ['Répondre', 'arene'] } : null);
+
+// ---- Choix des joueurs ----
+function pickPeople(people, label, done) {
+  const on = new Set(), b = h('button.btn.main.wide', { disabled: true, onclick: act(async () => { await done([...on]); d.close(); }) }, label(0));
+  const d = sheet('Qui vient ?', people.length ? h('div.crew.pick', people.map(p => h('button', { 'aria-pressed': 'false', onclick: e => { on.has(p.id) ? on.delete(p.id) : on.add(p.id); e.currentTarget.setAttribute('aria-pressed', String(on.has(p.id))); b.disabled = !on.size; b.textContent = label(on.size); } }, face(p.name, p), h('b', p.name), h('small', p.online ? 'En ligne' : 'Absent')))) : h('p', 'Personne à inviter pour l’instant. Il faut partager un groupe avec quelqu’un qui a accès aux jeux.'), people.length > 0 && b); d.classList.add('arenasheet'); return d;
+}
+
+// ---- Entrée et salon ----
+async function lounge(host, ctx, games) {
+  let d, dead = false, last = ''; const of = id => games.find(g => g.id === id), post = (a, b) => api('POST', `/arena/rooms/${d.room.id}/${a}`, b), page = (title, ...k) => h('main.page.arenapage', h('header.bar', ibtn('back', 'Retour', () => ctx.go(ctx.gamesOnly() ? '' : 'jeux'), 'back'), h('h1', title)), ...k);
+  const join = r => act(async () => { await api('POST', `/arena/rooms/${r.id}/join`); await load(); });
+  function entry() {
+    const inv = d.invites; return page('L’Arène', h('div.amphi', arenaArt(true)), inv.length ? inv.map(r => h('section.call2', h('h2', `${r.host} t’attend`), h('div.row', h('button.btn', { onclick: act(async () => { await api('POST', `/arena/rooms/${r.id}/decline`); await load(); }) }, 'Pas maintenant'), h('button.btn.main', { onclick: join(r) }, 'Entrer')))) : h('p.lead', 'Un salon, tes amis, et vous enchaînez les jeux.'),
+      h('button.btn.wide', { class: inv.length ? '' : 'main', onclick: () => pickPeople(d.people, n => n ? `Inviter ${plural(n, 'personne')}` : 'Choisis au moins une personne', async l => { await api('POST', '/arena/rooms', { people: l }); await load(); }) }, 'Ouvrir un salon'),
+      d.stats.played > 0 && h('details.quiet', h('summary', 'Mon palmarès', icon('down')), h('div.figures.three', [[d.stats.played, d.stats.played > 1 ? 'parties' : 'partie'], [d.stats.won, d.stats.won > 1 ? 'victoires' : 'victoire'], [d.stats.beaten, d.stats.beaten > 1 ? 'adversaires battus' : 'adversaire battu']].map(([n, l]) => h('div', h('b', n), h('small', l))))));
+  }
+  function chooseGame() {
+    const r = d.room, s = sheet('À quoi joue-t-on ?', h('div.pickgame', r.games.filter(g => of(g.id)).map(g => { const x = of(g.id), no = g.without.length; return h('button', { 'aria-pressed': String(g.id === r.game), disabled: !!no, css: { '--c': `var(--${x.color})` }, onclick: act(async () => { await post('choose', { game: g.id, choice: g.id === r.game ? r.choice : g.first }); await load(); s.close(); }) }, icon(x.icon), h('span', h('b', x.name), h('small', no ? `Pas d’accès : ${names(g.without)}` : x.arena.say))); }))); s.classList.add('arenasheet');
+  }
+  function room() {
+    const r = d.room, g = r.games.find(g => g.id === r.game), x = of(r.game), here = r.seats.filter(s => s.state === 'in'), ready = here.filter(s => s.online || s.me).length, scored = r.played > 0, top = Math.max(...here.map(s => s.points));
+    const seats = [...r.seats].sort((a, b) => scored ? b.points - a.points : 0);
+    return h('main.page.arenapage', h('header.bar', ibtn('back', 'Quitter le salon', () => confirmSheet('Quitter le salon ?', here.length > 1 ? 'Les autres peuvent continuer sans toi.' : 'Le salon sera fermé.', 'Quitter', async () => { await post('leave'); d.room = null; ctx.go(ctx.gamesOnly() ? '' : 'jeux'); }), 'back'), h('h1', r.mine ? 'Ton salon' : `Salon de ${r.host}`), ibtn('plus', 'Inviter', () => pickPeople(d.people.filter(p => !r.seats.some(s => s.id === p.id)), n => n ? `Inviter ${plural(n, 'personne')}` : 'Choisis au moins une personne', async l => { await post('invite', { people: l }); await load(); }))),
+      h('div.crew.ring', seats.map(s => h('div', { class: s.state === 'invited' ? 'soon' : '' }, face(s.name, { online: s.state === 'in' && (s.online || s.me), cls: scored && s.points === top && s.state === 'in' && top ? 'lead' : '' }), h('b', s.me ? 'Toi' : s.name), h('small', s.state === 'invited' ? 'Invité' : !s.online && !s.me ? 'Absent' : scored ? plural(s.points, 'point') : s.host ? 'Hôte' : 'Prêt')))),
+      r.match ? h('section.stagecard', h('h2', 'Partie en cours'), r.match.playing ? h('button.btn.main.wide', { onclick: () => ctx.go('arene/partie/' + r.match.id) }, 'Rejoindre') : h('p', 'Tu joueras la prochaine.'))
+        : h('section.stagecard', h('div.gamepick', icon(x?.icon || 'dice'), h('span.grow', h('b', x?.name || 'Jeu'), h('small', x?.arena.say || '')), r.mine && h('button.link', { onclick: chooseGame }, 'Changer')),
+          r.mine ? [g.choices.length > 1 && h('div.chips.wrap', g.choices.map(([c, l]) => h('button.chip', { 'aria-pressed': String(c === r.choice), onclick: act(async () => { await post('choose', { game: r.game, choice: c }); await load(); }) }, l))), h('button.btn.main.wide.launch', { disabled: ready < 2, onclick: act(async () => { await post('start'); }) }, ready < 2 ? 'En attente d’un adversaire' : `Lancer à ${ready}`)] : h('p.lead', g.choices.length > 1 ? `${g.choices.find(c => c[0] === r.choice)?.[1]}. ` : '', `${r.host} va lancer la partie.`)));
+  }
+  function draw() { if (dead) return; const key = JSON.stringify([d.room, d.invites, d.stats]); if (key === last) return; last = key; host.replaceChildren(d.room ? room() : entry()); }
+  async function load() { d = await api('GET', '/arena'); draw(); }
+  asks.forEach(t => t.remove()); asks.clear(); world(true); await load(); const again = () => load().catch(() => {}), tick = setInterval(() => !document.hidden && again(), 5000), off = [ctx.on('arena', e => { if (e.room && d.room?.id === e.room.id) { d.room = e.room; draw(); } else again(); }), ctx.on('resume', again)];
+  return () => { dead = true; clearInterval(tick); off.forEach(f => f()); };
+}
+
+// ---- Partie ----
+async function match(host, id, ctx, games) {
+  let v, skew = 0, ui, fs, shown = '', asked = 0, dead = false, over = false, waiting; const now = () => Date.now() + skew, main = h('main.game'), time = h('span.time'), go = h('p.tminus', '');
+  const send = async (a, b) => { const r = await api('POST', `/arena/match/${id}/${a}`, b); apply(r.match); return r.reply; }, load = async () => apply(await api('GET', '/arena/match/' + id));
+  function apply(n) { if (dead || (v && n.now < v.now)) return; v = n; skew = n.now - Date.now(); draw().catch(oops); }
+  const row = p => h('li', { class: (p.me ? 'me' : '') + (p.left ? ' out' : '') }, h('b', p.left ? '–' : p.place), h('span.grow', p.me ? 'Toi' : p.name, (p.left || p.note) && h('small', p.left ? 'Parti' : p.note)), h('span', p.value));
+  // En jeu, seulement ta place et la personne à battre ; toucher ouvre le classement complet.
+  const strip = h('button.chase', { onclick: () => { const l = h('ol.ranks'), d = sheet('Classement', l, v.host && h('button.btn.wide', { onclick: () => { d.close(); confirmSheet('Terminer la partie ?', 'Elle s’arrête pour tout le monde, avec le classement actuel.', 'Terminer', () => send('stop')); } }, 'Terminer la partie')), fill = () => l.replaceChildren(...v.board.map(row)); fill(); d.addEventListener('close', () => strip.blur()); const t = setInterval(() => d.open ? fill() : clearInterval(t), 1000); } });
+  function drawStrip() { const me = v.board.find(p => p.me), rival = me.place === 1 ? v.board.find(p => !p.me && !p.left) : v.board[0]; strip.replaceChildren(h('b', nth(me.place)), h('span', me.value), rival && h('i'), rival && h('small', `${rival.name} ${rival.value}`)); strip.classList.toggle('first', me.place === 1); }
+  const quit = () => over ? ctx.go('arene') : confirmSheet('Quitter la partie ?', 'Les autres continuent sans toi, et tu termines dernier.', 'Quitter', async () => { await send('leave'); ctx.go('arene'); });
+  async function draw() {
+    if (v.left && !over) { ctx.go('arene'); return; }
+    const phase = v.state === 'play' && v.done ? 'done' : v.state;
+    if (phase === 'count' && shown !== phase) { shown = phase; world(true); host.replaceChildren(h('main.page.arenapage.count', h('p.lead', `${games.find(g => g.id === v.game)?.name || ''}, ${v.choice.toLowerCase()}`), h('div.crew.ring', v.names.map(n => h('div', face(n), h('b', n === ctx.me.name ? 'Toi' : n)))), go)); }
+    if (v.state === 'play') {
+      if (!ui) { const g = games.find(g => g.id === v.game); if (!g) { ctx.go('arene'); return; } shown = 'open'; ui = {}; world(false); fs = fullscreen(ctx); ui = await g.arena.open({ v, send: b => send('play', b), now, host: () => host }); if (dead) return; main.className = 'game inarena ' + (ui.cls || ''); main.replaceChildren(h('header.gamebar', ibtn('back', 'Quitter la partie', quit), strip, time, fs.button[0]), ...ui.nodes); host.replaceChildren(main); }
+      if (!ui.update) return; ui.update(v.mine, v); drawStrip();
+      if (phase === 'done' && !waiting) { waiting = h('div.resting'); setTimeout(() => !dead && !over && ui.side.replaceChildren(waiting), ui.pause || 0); }
+      if (waiting) { const l = v.board.filter(p => !p.done && !p.left); waiting.replaceChildren(h('h2', 'Terminé'), h('p', l.length ? `${names(l.map(p => p.name))} ${l.length > 1 ? 'jouent' : 'joue'} encore.` : 'Calcul du classement…'), h('ol.ranks', v.board.slice(0, 8).map(row))); }
+    }
+    if (v.state === 'over' && !over) { over = true; const wait = shown === '' || !ui?.update ? 0 : ui.pause || 0; if (ui?.update) ui.update(v.mine, v); setTimeout(() => !dead && result(), wait); }
+    beat();
+  }
+  function result() {
+    document.querySelectorAll('dialog').forEach(d => d.close()); ui?.stop?.(); fs?.off(); fs = null; document.body.classList.remove('immersive', 'day', 'dark'); world(true);
+    const me = v.board.find(p => p.me), n = v.board.length, won = me.place === 1 && me.beaten > 0, g = games.find(g => g.id === v.game), tops = v.board.filter(p => !p.left).slice(0, 3), pod = tops.length > 1 ? [tops[1], tops[0], tops[2]].filter(Boolean) : tops;
+    host.replaceChildren(h('main.page.arenapage.final', h('header.bar', ibtn('back', 'Retour au salon', () => ctx.go('arene'), 'back'), h('h1', '')), won && !calm() && confetti(),
+      h('h2.verdict', me.left ? 'Partie quittée' : won ? 'Tu gagnes' : me.beaten === 0 && n > 1 && v.board.some(p => p.place === 1 && p.me) ? 'Égalité' : `Tu termines ${nth(me.place)}`),
+      h('div.podium', pod.map(p => h('div', { class: `p${Math.min(3, p.place)}` + (p.me ? ' me' : '') }, face(p.name), h('b', p.me ? 'Toi' : p.name), h('span.step', h('strong', p.place), h('small', p.value))))),
+      n > 3 && h('details.quiet', h('summary', 'Classement complet', icon('down')), h('ol.ranks', v.board.map(row))), g?.arena.recap && h('details.quiet', h('summary', g.arena.recapName, icon('down')), g.arena.recap(v.mine)),
+      v.gain && gainCard(g, v.gain, true), h('button.btn.main.wide', { onclick: () => ctx.go('arene') }, v.open ? 'Retour au salon' : 'Retour à l’Arène')));
+  }
+  function beat() {
+    if (!v || dead) return;
+    if (v.state === 'count') { const s = Math.max(1, Math.ceil((v.startAt - now()) / 1000)); if (go.textContent !== String(s)) { go.textContent = s; go.classList.remove('hit'); void go.offsetWidth; go.classList.add('hit'); } if (now() >= v.startAt) ask(); }
+    else if (v.state === 'play') { if (ui?.update && !ui.ownTime) time.textContent = clock((now() - v.startAt) / 1000); ui?.tick?.(); if (now() > v.until + 400 || (ui?.due && ui.due())) ask(); }
+  }
+  const ask = () => { if (Date.now() - asked > 600) { asked = Date.now(); load().catch(() => {}); } };
+  try { await load(); } catch (e) { if (e.status === 404) { ctx.go('arene'); return; } throw e; }
+  const tick = setInterval(beat, 100), key = e => { if (ui?.key && !over && !v.done && !document.querySelector('dialog')) ui.key(e); }; document.addEventListener('keydown', key);
+  const off = [ctx.on('match', e => String(e.match.id) === id && apply(e.match)), ctx.on('resume', () => load().catch(() => {}))];
+  return () => { dead = true; clearInterval(tick); document.removeEventListener('keydown', key); off.forEach(f => f()); ui?.stop?.(); fs?.off(); };
+}
+export const arenaPage = games => (host, [a, id], ctx) => a === 'partie' && id ? match(host, id, ctx, games().filter(g => g.arena)) : lounge(host, ctx, games().filter(g => g.arena));
+
+// Invitations et départs, où que l'on soit dans l'application.
+export function onArena(ctx, d) {
+  if (d.gone) { asks.get(d.gone)?.remove(); asks.delete(d.gone); } if (d.say) toast(d.say);
+  if (d.start && !document.hidden) ctx.go('arene/partie/' + d.start);
+  if (d.invite && !location.hash.startsWith('#/arene')) { asks.get(d.invite.id)?.remove(); asks.set(d.invite.id, toast(`${d.invite.host} t’attend dans l’Arène`, { ms: 6e4, action: 'Entrer', onaction: act(async () => { await api('POST', `/arena/rooms/${d.invite.id}/join`); ctx.go('arene'); }) })); }
+}

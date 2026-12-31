@@ -77,6 +77,24 @@ async function play(host, ctx) {
   return stop;
 }
 
+// ---- Dans l'Arène ----
+const arena = {
+  say: 'Mêmes lieux pour tous, chacun à son rythme',
+  async open({ v, send }) {
+    const data = await load(), layer = QUIZZES.find(q => q.id === v.mine.quiz).layer, ask = h('div.ask', { role: 'status', 'aria-live': 'polite' }), side = h('div.side'), bar = h('i'), score = h('b'), help = h('p.help'), timers = []; let m = v.mine, lock = false, dead = false, shown = -1;
+    const map = buildMap(data, layer, pick), later = (f, ms) => timers.push(setTimeout(() => !dead && f(), ms)); side.append(h('div.gstats', h('div.track', bar), score), help);
+    function draw() { bar.style.width = m.i / m.total * 100 + '%'; score.textContent = `${num(m.points)} pts`; if (!m.target) { ask.replaceChildren(h('h1', 'Terminé')); return; } ask.className = 'ask'; ask.replaceChildren(h('small', `${m.i + 1} / ${m.total}`), h('h1', map.items[m.target].n), h('span.lives', { 'aria-label': `${3 - m.errors} essais` }, [0, 1, 2].map(k => h('i', { class: k < 3 - m.errors ? 'on' : '' })))); shown = m.i; }
+    async function pick(id) {
+      if (lock || !m.target) return; lock = true; const i = m.i; let r; try { r = await send({ id, i }); } catch (e) { lock = false; oops(e); return; } if (dead) return;
+      const next = ms => later(() => { map.wipe(); map.clear(); lock = false; draw(); }, ms); help.textContent = '';
+      if (r.hit) { map.mark(id, 'k' + r.errors); map.label(id, 'tip'); ask.classList.add('ok'); next(550); }
+      else if (r.want) { map.reset(); map.mark(id, 'bad'); map.mark(r.want, 'k3'); map.mark(r.want, 'blink'); later(() => map.label(r.want, 'tip'), 50); next(2000); }
+      else { map.mark(id, 'bad'); map.label(id, 'tip no'); draw(); ask.classList.add('ko'); later(() => { lock = false; }, 250); later(() => { if (!lock) { map.wipe(); map.clear(); } }, 1100); }
+    }
+    draw(); return { cls: 'geogame' + (layer === 'dep' ? ' six' : ''), nodes: [ask, h('div.gstage', map.main, map.strip), side], side, pause: 900, stop: () => { dead = true; timers.forEach(clearTimeout); }, update(n) { m = n; if (!lock && shown !== n.i) draw(); else { score.textContent = `${num(n.points)} pts`; bar.style.width = n.i / n.total * 100 + '%'; } } };
+  },
+};
+
 async function lobby(host, ctx) {
   const [d, data] = await Promise.all([api('GET', '/geo'), load()]), pref = ctx.store.get('geo') || {}; let quiz = pref.quiz || 'reg', mode = pref.mode || 'normal'; const box = h('div.stack'), rec = h('div.stack');
   const mini = layer => s('svg', { viewBox: `0 0 ${data.maps[0].w} ${data.maps[0].h}`, class: 'gmini', 'aria-hidden': 'true' }, ...Object.values(data[layer]).filter(x => x.d[0][0] === 'met').map(x => s('path', { d: x.d[0][1], class: 'gp c' + x.c })));
@@ -90,6 +108,7 @@ async function lobby(host, ctx) {
 }
 export default {
   ...SELF, id: 'geo', path: 'carte', icon: 'map', color: 'amber',
+  arena,
   render: (host, [a], ctx) => a === 'jouer' ? play(host, ctx) : lobby(host, ctx),
   place: d => ({ art: globeArt(), state: null, text: 'Régions et départements', more: d?.regions ? `Régions : ${Math.round(d.regions / 18)} %` : null, action: ['Jouer', 'carte'] }),
 };

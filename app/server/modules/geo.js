@@ -24,14 +24,27 @@ const badges = [
 ];
 const AGAIN = 2; // au-delà, la même carte rapporte moitié moins ce jour-là
 const history = (uid, before, n) => all('SELECT * FROM geo_games WHERE user_id=? AND at<? ORDER BY at DESC LIMIT ?', uid, before, n).map(r => { const q = QUIZZES.find(q => q.id === r.quiz), m = MODES.find(m => m.id === r.mode); return { at: r.at, title: `${q.name}, ${m.name.toLowerCase()}`, text: `${Math.round(r.points / q.count)} %, ${r.errors ? `${r.errors} erreur${r.errors > 1 ? 's' : ''}` : 'sans faute'}, ${Math.floor(r.seconds / 60)} min ${String(r.seconds % 60).padStart(2, '0')}`, good: r.errors ? 0 : 1, more: r.missed ? { text: 'À revoir : ' + r.missed + '.' } : null }; });
-const rules = [...QUIZZES.map(q => [q.name, q.xp]), ['Découverte', '−20 %'], ['Sans frontières', '+30 %'], ['Erreurs', 'selon les points perdus'], ['Même carte plus de deux fois par jour', 'moitié moins']];
-const G = defineModule({ id: 'geo', name: 'Géographie', game: true, badges, rules, history, home: u => ({ played: played(u.id), regions: num(`SELECT max(points) n FROM geo_games WHERE user_id=? AND quiz='reg'`, u.id) }) });
+const rules = [...QUIZZES.map(q => [q.name, q.xp]), ['Découverte', '−20 %'], ['Sans frontières', '+30 %'], ['Erreurs', 'selon les points perdus'], ['Adversaires battus dans l’Arène', 'jusqu’à +30 %'], ['Même carte plus de deux fois par jour', 'moitié moins']];
+const shuffled = q => { const l = [...CODES[q.layer]]; for (let i = l.length - 1; i > 0; i--) { const j = randomInt(i + 1); [l[i], l[j]] = [l[j], l[i]]; } return l.slice(0, q.count); };
+// ---- Arène : mêmes lieux dans le même ordre, chacun à son rythme. Les points d'abord, puis le temps ----
+const pts = p => p.data.m.reduce((s, n) => s + POINTS[Math.min(3, n)], 0) - (p.done ? 0 : POINTS[Math.min(3, p.data.m.at(-1))]);
+const arena = {
+  choices: QUIZZES.map(q => [q.id, q.name]), first: 'reg', minutes: 20, setup: id => { const q = QUIZZES.find(q => q.id === id); return { quiz: id, ids: shuffled(q) }; }, seat: () => ({ m: [0] }), // m : erreurs par lieu, le dernier est celui en cours
+  play(d, p, { body, now }) {
+    const m = p.data.m, i = m.length - 1, want = d.ids[i]; if (body.i !== i || !d.ids.includes(body.id) && !CODES[QUIZZES.find(q => q.id === d.quiz).layer].includes(body.id)) return { idle: true };
+    const hit = body.id === want; if (!hit) m[i]++; if (hit || m[i] >= 3) { if (m.length === d.ids.length) p.done = now; else m.push(0); } return { hit, errors: m[i], want: hit || m[i] >= 3 ? want : null };
+  },
+  look: (d, p) => ({ quiz: d.quiz, total: d.ids.length, i: p.done ? d.ids.length : p.data.m.length - 1, target: p.done ? null : d.ids[p.data.m.length - 1], errors: p.done ? 0 : p.data.m.at(-1), points: pts(p), marks: p.data.m.slice(0, p.done ? undefined : -1).map((n, i) => [d.ids[i], n]) }),
+  rate: (d, p, { start, now }) => ({ sort: [pts(p), -(p.done || now)], value: pts(p).toLocaleString('fr-FR'), note: p.done ? `${Math.floor((p.done - start) / 6e4)} min ${String(Math.floor((p.done - start) / 1000) % 60).padStart(2, '0')}` : `${p.data.m.length - 1} sur ${d.ids.length}` }),
+  reward: (d, p) => { const q = QUIZZES.find(q => q.id === d.quiz); return [[q.name, q.xp * pts(p) / (100 * q.count)]]; },
+};
+const G = defineModule({ id: 'geo', name: 'Géographie', game: true, badges, rules, history, arena, home: u => ({ played: played(u.id), regions: num(`SELECT max(points) n FROM geo_games WHERE user_id=? AND quiz='reg'`, u.id) }) });
 
 const boardOf = (u, quiz, mode) => { const near = closeTo(u), seen = new Set(); return all('SELECT g.user_id, g.points, g.errors, g.seconds, u.name, u.is_admin FROM geo_games g JOIN users u ON u.id=g.user_id WHERE g.quiz=? AND g.mode=? AND u.disabled=0 ORDER BY g.points DESC, g.seconds, g.id', quiz, mode).filter(r => !seen.has(r.user_id) && seen.add(r.user_id) && near({ id: r.user_id, is_admin: r.is_admin })).slice(0, 20).map(r => ({ name: r.name, me: r.user_id === u.id, points: r.points, errors: r.errors, seconds: r.seconds })); };
 G('GET', '/api/geo', ({ user }) => ({ xp: gameXp(user.id, 'geo'), played: played(user.id), boards: Object.fromEntries(QUIZZES.flatMap(q => MODES.map(m => [q.id + ':' + m.id, boardOf(user, q.id, m.id)]))) }));
 G('POST', '/api/geo/start', ({ user, body }) => {
   const q = QUIZZES.find(q => q.id === body.quiz), m = MODES.find(m => m.id === body.mode); need(q && m, 400, 'Carte inconnue.');
-  const l = [...CODES[q.layer]]; for (let i = l.length - 1; i > 0; i--) { const j = randomInt(i + 1); [l[i], l[j]] = [l[j], l[i]]; } const ids = l.slice(0, q.count), started = Date.now();
+  const ids = shuffled(q), started = Date.now();
   run('INSERT OR REPLACE INTO geo_run VALUES(?,?,?,?,?)', user.id, q.id, m.id, ids.join(' '), started); return { key: started, ids };
 });
 G('POST', '/api/geo/finish', ({ user, body }) => {
