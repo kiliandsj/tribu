@@ -22,7 +22,7 @@ export default async function admin(host, _, ctx) {
       h('div.field', h('span', 'Groupes'), rows, h('small', 'Un gestionnaire peut modifier toutes les fiches du groupe, pas seulement les siennes.')),
     ], 'Enregistrer', async () => { await api('PUT', '/admin/users/' + u.id, { modules: u.is_admin ? undefined : [...m.s], groups: [...gs].map(([id, can_edit]) => ({ id, can_edit })) }); s.close(); toast('Accès mis à jour'); draw(); }),
       !u.is_admin && h('div.actions',
-        h('button.btn', { onclick: act(async () => { const r = await api('POST', `/admin/users/${u.id}/reset`); s.close(); share(r, 'Nouveau code', `Envoie ce lien à ${u.name} pour choisir un nouveau code.`); }) }, 'Réinitialiser le code'),
+        h('button.btn', { onclick: act(async () => { const r = await api('POST', `/admin/users/${u.id}/reset`); s.close(); share(r, 'Nouveau mot de passe', `Envoie ce lien à ${u.name} pour choisir un nouveau mot de passe.`); }) }, 'Réinitialiser le mot de passe'),
         h('button.btn', { onclick: act(async () => { await api('PUT', '/admin/users/' + u.id, { disabled: !u.disabled }); s.close(); draw(); }) }, u.disabled ? 'Réactiver' : 'Suspendre'),
         h('button.btn.danger', { onclick: () => { s.close(); confirmSheet(`Supprimer ${u.name} ?`, 'Son compte, ses parties et ses battles seront effacés. Les anniversaires et les fiches de l’arbre restent.', 'Supprimer', async () => { await api('DELETE', '/admin/users/' + u.id); draw(); }); } }, 'Supprimer')));
   }

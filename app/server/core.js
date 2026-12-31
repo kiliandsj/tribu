@@ -34,11 +34,11 @@ export async function checkPass(p, stored) {
   return timingSafeEqual(await kdf(p, Buffer.from(s, 'hex'), 32), Buffer.from(h, 'hex')) && !!stored;
 }
 export function validCode(p, admin) {
-  need(typeof p === 'string' && p.length <= 100, 400, 'Code invalide.');
+  need(typeof p === 'string' && p.length <= 100, 400, 'Mot de passe invalide.');
   if (admin) need(p.length >= 10, 400, 'Compte principal : 10 caractères minimum.');
-  need(p.length >= 6, 400, 'Le code doit contenir au moins 6 caractères.');
+  need(p.length >= 6, 400, 'Le mot de passe doit contenir au moins 6 caractères.');
   const steps = new Set([...p].slice(1).map((c, i) => c.charCodeAt(0) - p.charCodeAt(i)));
-  need(!(steps.size === 1 && Math.abs([...steps][0]) <= 1) && !/^(..)\1+$|^(...)\2$/.test(p), 400, 'Ce code est trop facile à deviner.');
+  need(!(steps.size === 1 && Math.abs([...steps][0]) <= 1) && !/^(..)\1+$|^(...)\2$/.test(p), 400, 'Ce mot de passe est trop facile à deviner.');
   return p;
 }
 const DAYS = 180;

@@ -1,12 +1,12 @@
 import { h, api, form, field, input, ibtn, act, toast } from '../ui.js';
 const gate = (ctx, title, text, ...k) => h('main.gate', h('img', { src: '/icons/icon.svg', alt: '', width: 64, height: 64 }), h('h1', title), text && h('p', text), ...k);
 const code = (o = {}) => input({ type: 'password', required: true, minlength: 6, maxlength: 100, autocomplete: 'new-password', ...o });
-const twice = (a, b) => { if (a.value !== b.value) throw new Error('Les deux codes ne sont pas identiques.'); };
+const twice = (a, b) => { if (a.value !== b.value) throw new Error('Les deux mots de passe ne sont pas identiques.'); };
 
 export function login(ctx) {
   const n = input({ required: true, autocomplete: 'username', autocapitalize: 'off' }), c = code({ autocomplete: 'current-password' });
-  return gate(ctx, ctx.app, null, form([field('Pseudo', n), field('Code', c)], 'Se connecter', async () => { await api('POST', '/login', { name: n.value, code: c.value }); ctx.reload(); }),
-    h('p.muted', 'Code oublié ? Demande un nouveau lien à la personne qui t’a invité.'));
+  return gate(ctx, ctx.app, null, form([field('Pseudo', n), field('Mot de passe', c)], 'Se connecter', async () => { await api('POST', '/login', { name: n.value, code: c.value }); ctx.reload(); }),
+    h('p.muted', 'Mot de passe oublié ? La personne qui gère l’application peut t’envoyer un lien pour en choisir un nouveau.'));
 }
 export function setup(ctx) {
   const s = input({ required: true }), n = input({ required: true, maxlength: 30, autocomplete: 'username' }), c = code({ minlength: 10 }), c2 = code({ minlength: 10 }), g = input({ required: true, value: 'Famille', maxlength: 40 });
@@ -17,8 +17,8 @@ export function setup(ctx) {
 export async function join(ctx, token) {
   let l; try { l = await api('POST', '/link/check', { token }); } catch (e) { return gate(ctx, 'Lien expiré', e.message, h('button.btn', { onclick: () => { ctx.go(''); } }, 'Aller à l’accueil')); }
   const reset = l.kind === 'reset', n = input({ required: true, maxlength: 30, value: l.name, autocomplete: 'username', readonly: reset }), c = code(), c2 = code();
-  return gate(ctx, reset ? 'Nouveau code' : `Bienvenue dans ${ctx.app}`, reset ? 'Choisis un nouveau code pour ton compte.' : 'Choisis un pseudo et un code. Rien d’autre n’est demandé.',
-    form([field('Pseudo', n), field('Code', c, '6 chiffres ou caractères minimum.'), field('Confirme le code', c2)], reset ? 'Enregistrer le code' : 'Créer mon compte', async () => {
+  return gate(ctx, reset ? 'Nouveau mot de passe' : `Bienvenue dans ${ctx.app}`, reset ? 'Choisis un nouveau mot de passe pour ton compte.' : 'Choisis un pseudo et un mot de passe. Rien d’autre n’est demandé.',
+    form([field('Pseudo', n), field('Mot de passe', c, '6 caractères minimum. Il te servira à te connecter sur tes autres appareils.'), field('Confirme le mot de passe', c2)], reset ? 'Enregistrer le mot de passe' : 'Créer mon compte', async () => {
       twice(c, c2); await api('POST', '/link/use', { token, name: n.value, code: c.value }); history.replaceState(null, '', '#/'); ctx.reload();
     }));
 }
@@ -31,7 +31,7 @@ export function profile(host, _, ctx) {
     : h('p', ios ? 'Dans Safari, touche le bouton Partager, puis « Sur l’écran d’accueil ».' : 'Ouvre le menu du navigateur, puis « Installer l’application » ou « Ajouter à l’écran d’accueil ».')); };
   drawInstall(); const off = ctx.on('install', drawInstall);
   host.append(ctx.page('Mon compte', {}, inst,
-    h('section.card', h('h2', 'Pseudo et code'), form([field('Pseudo', n), field('Code actuel', cur, 'Seulement pour changer de code.'), field('Nouveau code', c)], 'Enregistrer', async () => { await api('PUT', '/me', { name: n.value, current: cur.value, code: c.value }); toast('Compte mis à jour'); ctx.reload(); })),
+    h('section.card', h('h2', 'Pseudo et mot de passe'), form([field('Pseudo', n), field('Mot de passe actuel', cur, 'Seulement pour en changer.'), field('Nouveau mot de passe', c)], 'Enregistrer', async () => { await api('PUT', '/me', { name: n.value, current: cur.value, code: c.value }); toast('Compte mis à jour'); ctx.reload(); })),
     h('section.card', h('h2', 'Mes groupes'), h('p', ctx.me.groups.map(g => g.name).join(', ') || 'Aucun groupe pour l’instant.')),
     h('button.btn', { onclick: act(async () => { await api('POST', '/logout'); ctx.store.del('solo'); ctx.go(''); ctx.reload(); }) }, 'Se déconnecter')));
   return off;

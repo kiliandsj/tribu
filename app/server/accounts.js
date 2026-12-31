@@ -28,11 +28,11 @@ route('POST', '/api/setup', async ({ body, ip, res }) => {
 }, PUB);
 
 route('POST', '/api/login', async ({ body, ip, res }) => {
-  const k = key(str(body.name, 30, 'Pseudo', true)); need(typeof body.code === 'string' && body.code.length <= 100, 400, 'Code invalide.');
+  const k = key(str(body.name, 30, 'Pseudo', true)); need(typeof body.code === 'string' && body.code.length <= 100, 400, 'Mot de passe invalide.');
   // Par adresse, par couple compte + adresse, puis par compte toutes adresses confondues.
   limit('ip:' + ip, 30, 15); limit(`u:${k}:${ip}`, 6, 15); limit('u:' + k, 25, 60);
   const u = get('SELECT * FROM users WHERE name_key=?', k), ok = await checkPass(body.code, u?.pass);
-  need(ok, 401, 'Pseudo ou code incorrect.'); need(!u.disabled, 403, 'Ce compte est désactivé.');
+  need(ok, 401, 'Pseudo ou mot de passe incorrect.'); need(!u.disabled, 403, 'Ce compte est désactivé.');
   unlimit(`u:${k}:${ip}`); unlimit('u:' + k);
   res.setHeader('Set-Cookie', openSession(u.id)); return { ok: true };
 }, PUB);
@@ -64,7 +64,7 @@ route('POST', '/api/link/use', async ({ body, ip, res }) => {
 route('PUT', '/api/me', async ({ user, body }) => {
   const name = str(body.name, 30, 'Pseudo', true); freeName(name, user.id);
   if (body.code) {
-    limit('pw:' + user.id, 8, 15); need(await checkPass(String(body.current || '').slice(0, 100), user.pass), 403, 'Code actuel incorrect.');
+    limit('pw:' + user.id, 8, 15); need(await checkPass(String(body.current || '').slice(0, 100), user.pass), 403, 'Mot de passe actuel incorrect.');
     run('UPDATE users SET pass=? WHERE id=?', await hashPass(validCode(body.code, user.is_admin)), user.id);
     run('DELETE FROM sessions WHERE user_id=? AND hash<>?', user.id, user.session);
   }
