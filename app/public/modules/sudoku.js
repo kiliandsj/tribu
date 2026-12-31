@@ -38,11 +38,20 @@ function board({ puzzle, onDigit, tools }) {
   const wave = () => cells.forEach((c, i) => { c.style.setProperty('--d', (ROW[i] + COL[i]) * 45 + 'ms'); c.classList.add('wave'); });
   draw(); return { s, el, pad, draw, key, clearPeers, wave };
 }
-function fullscreen() {
+// Mode jour ou nuit du jeu : celui de l'appareil au départ, puis le dernier choix, mémorisé sur l'appareil.
+function daylight(ctx) {
+  const system = matchMedia('(prefers-color-scheme: dark)'), metas = [...document.querySelectorAll('meta[name=theme-color]')], before = metas.map(m => m.content), b = h('button.ib', { onclick: () => { ctx.store.set('day', !day()); paint(); } });
+  const day = () => ctx.store.get('day') ?? !system.matches;
+  function paint() { const d = day(), label = d ? 'Passer en mode nuit' : 'Passer en mode jour'; document.body.classList.toggle('day', d); document.body.classList.toggle('dark', !d); b.replaceChildren(icon(d ? 'moon' : 'sun')); b.title = label; b.setAttribute('aria-label', label); metas.forEach(m => { m.content = d ? '#dde5ef' : '#12143a'; }); }
+  paint(); system.addEventListener('change', paint);
+  return { button: b, off: () => { system.removeEventListener('change', paint); metas.forEach((m, i) => { m.content = before[i]; }); } };
+}
+function fullscreen(ctx) {
+  const light = daylight(ctx);
   const b = document.documentElement.requestFullscreen && !matchMedia('(display-mode: standalone)').matches && ibtn('full', 'Plein écran', () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {}));
   let lock; const awake = async () => { try { if (!document.hidden) lock = await navigator.wakeLock?.request('screen'); } catch { /* non disponible */ } }; awake(); document.addEventListener('visibilitychange', awake);
   document.body.classList.add('immersive');
-  return { button: b, off: () => { document.removeEventListener('visibilitychange', awake); lock?.release().catch(() => {}); if (document.fullscreenElement) document.exitFullscreen(); } };
+  return { button: [light.button, b], off: () => { light.off(); document.removeEventListener('visibilitychange', awake); lock?.release().catch(() => {}); if (document.fullscreenElement) document.exitFullscreen(); } };
 }
 
 // ---- Partie solo ----
@@ -57,7 +66,7 @@ async function solo(host, ctx) {
   } catch (e) { if (!e.offline || local?.uid !== ctx.me.id) throw e; g = local; }
   if (!g) { ctx.go('sudoku'); return; }
   let { seconds = 0, hints = 0, errors = 0 } = g, paused = false, over = false, timer, saveT; const undo = [];
-  const fs = fullscreen(), time = h('span.time', clock(seconds)), errs = h('span.muted'), help = h('p.help', { role: 'status' });
+  const fs = fullscreen(ctx), time = h('span.time', clock(seconds)), errs = h('span.muted'), help = h('p.help', { role: 'status' });
   let checkOn = ctx.store.get('check') !== false;
   const pack = () => ({ uid: ctx.me.id, level: g.level, puzzle: g.puzzle, solution: g.solution, grid: b.s.grid.join(''), notes: b.s.notes, seconds, hints, errors });
   const keep = dirty => ctx.store.set('solo', { ...pack(), dirty });
@@ -98,7 +107,7 @@ async function solo(host, ctx) {
   let restart;
   b.s.grid = [...g.grid]; if (g.notes?.length === 81) b.s.notes = g.notes.slice(); b.s.sel = g.grid.indexOf('0'); wrong(); b.draw();
   const opts = () => sheet('Réglages', check('Signaler les erreurs dès la saisie', checkOn, e => { checkOn = e.target.checked; ctx.store.set('check', checkOn); wrong(); b.draw(); }), h('p.muted', 'Au clavier : flèches pour se déplacer, chiffres pour remplir, N pour les notes.'));
-  host.append(h('main.game', h('header.gamebar', ibtn('back', 'Quitter la partie', () => ctx.go('sudoku')), h('div.gt', h('b', level(g.level)), errs), time, ibtn('pause', 'Pause', () => pause(!paused)), ibtn('gear', 'Réglages', opts), fs.button), h('div.stage', h('div.boardbox', b.el, veil)), h('div.side', help, b.pad)));
+  host.append(h('main.game', h('header.gamebar', ibtn('back', 'Quitter la partie', () => ctx.go('sudoku')), h('div.gt', h('b', level(g.level)), errs), time, ibtn('pause', 'Pause', () => pause(!paused)), ibtn('gear', 'Réglages', opts), ...fs.button), h('div.stage', h('div.boardbox', b.el, veil)), h('div.side', help, b.pad)));
   const key = e => { if (e.key === 'Backspace' || e.key === 'Delete') wipe(); else if ((e.ctrlKey || e.metaKey) && e.key === 'z') { back(); e.preventDefault(); } else b.key(e); };
   const hide = () => { if (document.hidden) pause(true); };
   document.addEventListener('keydown', key); document.addEventListener('visibilitychange', hide);
@@ -109,7 +118,7 @@ async function solo(host, ctx) {
 
 // ---- Battle ----
 async function battle(host, id, ctx) {
-  let v, skew = 0, b, tick, queue = [], busy = false, dead = false, shown = ''; const fs = fullscreen(), now = () => Date.now() + skew;
+  let v, skew = 0, b, tick, queue = [], busy = false, dead = false, shown = ''; const fs = fullscreen(ctx), now = () => Date.now() + skew;
   const bar = (n, me) => { const f = h('i'), t = h('small'); return { el: h('div.racer', { class: me ? 'me' : '' }, h('span', n), h('div.track', f), t), set(x, tot, err) { f.style.width = (tot ? x / tot * 100 : 0) + '%'; t.textContent = `${x}/${tot}`; t.title = plural(err, 'erreur'); } }; };
   let mine, theirs; const time = h('span.time', '00:00'), main = h('main.game.duel'), help = h('p.help', { role: 'status' }), veil = h('div.veil', { hidden: true });
   const post = (a, d) => api('POST', `/sudoku/battles/${id}/${a}`, d);
@@ -124,14 +133,14 @@ async function battle(host, id, ctx) {
     const phase = v.state === 'active' ? (v.puzzle ? 'play' : 'count') : v.state;
     if (phase !== shown) {
       shown = phase; main.replaceChildren();
-      const top = extra => h('header.gamebar', ibtn('back', 'Quitter', quit), h('div.gt', h('b', 'Battle'), h('span.muted', 'Niveau ' + level(v.level).toLowerCase())), ...extra);
-      if (phase === 'pending') main.append(top([]), h('div.wait', h('h1', v.incoming ? `${v.opponent.name} te défie` : `En attente de ${v.opponent.name}`), h('p', v.incoming ? 'Même grille, départ en même temps. Une erreur coûte 10 secondes.' : v.opponent.online ? 'Le défi vient de s’afficher sur son écran.' : 'Pas connecté pour l’instant. Le défi reste ouvert 15 minutes.'),
+      const top = extra => h('header.gamebar', ibtn('back', 'Quitter', quit), h('div.gt', h('b', 'Battle'), h('span.muted', 'Niveau ' + level(v.level).toLowerCase())), ...extra.flat());
+      if (phase === 'pending') main.append(top([fs.button[0]]), h('div.wait', h('h1', v.incoming ? `${v.opponent.name} te défie` : `En attente de ${v.opponent.name}`), h('p', v.incoming ? 'Même grille, départ en même temps. Une erreur coûte 10 secondes.' : v.opponent.online ? 'Le défi vient de s’afficher sur son écran.' : 'Pas connecté pour l’instant. Le défi reste ouvert 15 minutes.'),
         h('div.row', v.incoming ? [h('button.btn', { onclick: act(async () => apply(await post('decline'))) }, 'Refuser'), h('button.btn.main', { onclick: act(async () => apply(await post('accept'))) }, 'Accepter')] : h('button.btn', { onclick: act(async () => apply(await post('decline'))) }, 'Annuler le défi'))));
-      else if (phase === 'declined') main.append(top([]), h('div.wait', h('h1', v.reason === 'expired' ? 'Défi expiré' : v.reason === 'cancelled' ? 'Défi annulé' : 'Défi refusé'), h('button.btn.main', { onclick: () => ctx.go('sudoku') }, 'Retour au sudoku')));
-      else if (phase === 'count') main.append(top([]), h('div.wait', h('h1', `Toi contre ${v.opponent.name}`), h('p.go', '')));
+      else if (phase === 'declined') main.append(top([fs.button[0]]), h('div.wait', h('h1', v.reason === 'expired' ? 'Défi expiré' : v.reason === 'cancelled' ? 'Défi annulé' : 'Défi refusé'), h('button.btn.main', { onclick: () => ctx.go('sudoku') }, 'Retour au sudoku')));
+      else if (phase === 'count') main.append(top([fs.button[0]]), h('div.wait', h('h1', `Toi contre ${v.opponent.name}`), h('p.go', '')));
       else {
         if (!b) {
-          if (!v.puzzle) { main.append(top([]), h('div.wait', h('h1', v.won ? 'Gagné par forfait' : 'Battle terminée'), h('button.btn.main', { onclick: () => ctx.go('sudoku') }, 'Retour au sudoku'))); return; }
+          if (!v.puzzle) { main.append(top([fs.button[0]]), h('div.wait', h('h1', v.won ? 'Gagné par forfait' : 'Battle terminée'), h('button.btn.main', { onclick: () => ctx.go('sudoku') }, 'Retour au sudoku'))); return; }
           b = board({ puzzle: v.puzzle, tools: [h('button.tool', { onclick: () => { if (b.s.sel >= 0 && !b.s.locked) { b.s.notes[b.s.sel] = 0; b.draw(); } } }, icon('erase'), h('span', 'Effacer les notes'))], onDigit(i, d, pen) { if (b.s.grid[i] !== '0') return; if (pen) { b.s.notes[i] ^= 1 << (d - 1); b.draw(); } else { queue.push([i, d]); pump(); } } });
           b.s.grid = [...v.grid]; b.draw(); mine = bar('Toi', true); theirs = bar(v.opponent.name);
         }
