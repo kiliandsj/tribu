@@ -1,7 +1,7 @@
 import { h, api, form, field, input, select, dateInput, dateText, sheet, confirmSheet, icon, ibtn, act, oops, toast, empty, plural, check } from '../ui.js';
 import { avatar, portrait } from '../photo.js';
-import { svg, treeArt } from '../scene.js';
-const W = 104, H = 116, GX = 10, CX = 16, GY = 62, UP = 4, DOWN = 5;
+import { svg, treeArt, moment, sky, snow, crest } from '../scene.js';
+const W = 128, H = 140, GX = 14, CX = 40, GY = 78, UP = 4, DOWN = 5;
 const full = p => [p.first, p.last].filter(Boolean).join(' ');
 const years = p => { const b = p.birth.y, d = p.death.y; return p.dead ? `${b || '?'} – ${d || '?'}` : b ? String(b) : ''; };
 
@@ -19,10 +19,12 @@ function index(d) {
 // Disposition « sablier » autour d'une personne : ascendants au-dessus, fratrie à gauche, descendants en dessous.
 // Les branches sont des courbes ; leur épaisseur diminue en s'éloignant de la personne centrale.
 function layout(by, focus) {
-  const nodes = [], lines = [], y = g => g * (H + GY), C = 36; // C : centre du portrait
+  const nodes = [], lines = [], y = g => g * (H + GY), C = 42; // C : centre du portrait
   const node = (id, x, g, o) => nodes.push({ id, x, y: y(g), ...o });
   const branch = (x1, y1, x2, y2, g) => { const m = (y1 + y2) / 2 + 6; lines.push({ p: [x1, y1, x1, m, x2, m, x2, y2], w: Math.max(3, 8 - Math.abs(g) * 1.6) }); };
-  const couple = (d, ended) => lines.push({ d, cls: ended ? 'mate ended' : 'mate' });
+  // Deux branches qui se rejoignent entre les portraits ; un cœur marque les couples.
+  const bond = (a, b, yy, link) => lines.push({ d: `M${a + 36} ${yy + C + 8}Q${(a + b) / 2} ${yy + C + 50} ${b - 36} ${yy + C + 8}`, cls: 'bond', heart: link && [(a + b) / 2, yy + C + 29, link.ended] });
+  const arc = (a, b, yy, i, link) => lines.push({ d: `M${a + 14} ${yy + 6}C${a + 50} ${yy - 34 - i * 6} ${b - 50} ${yy - 34 - i * 6} ${b - 14} ${yy + 6}`, cls: 'bond', heart: [(a + b) / 2, yy - 24 - i * 4.5, link.ended] });
   const down = (id, g, seen) => {
     const p = by.get(id), mates = seen.has(id) ? [] : p.mates, next = new Set(seen).add(id), rowW = W + mates.length * (W + CX);
     const groups = g < DOWN && !seen.has(id) ? [...mates.map((m, i) => ({ i, kids: p.kids.filter(k => by.get(k).parents.includes(m.id)) })), { i: -1, kids: p.kids.filter(k => by.get(k).parents.length < 2) }].filter(x => x.kids.length) : [];
@@ -32,10 +34,10 @@ function layout(by, focus) {
   };
   const drawDown = (b, x, g) => {
     const px = x + b.at, mid = px + W / 2; node(b.id, px, g, { main: g === 0, more: b.hidden });
-    b.mates.forEach((m, i) => { const mx = px + (i + 1) * (W + CX), c = mx + W / 2; node(m.id, mx, g, { more: by.get(m.id).parents.length > 0 }); if (m.none) return; couple(i ? `M${mid + 12} ${y(g) + 4}C${mid + 40} ${y(g) - 26 - i * 6} ${c - 40} ${y(g) - 26 - i * 6} ${c - 12} ${y(g) + 4}` : `M${mid + 30} ${y(g) + C}H${c - 30}`, m.ended); });
+    b.mates.forEach((m, i) => { const mx = px + (i + 1) * (W + CX), c = mx + W / 2; node(m.id, mx, g, { more: by.get(m.id).parents.length > 0 }); if (!i) bond(mid, c, y(g), m.none ? null : m); else if (!m.none) arc(mid, c, y(g), i, m); });
     let kx = x + (b.w - b.kidsW) / 2;
     b.groups.forEach(q => {
-      const m = q.i >= 0 && b.mates[q.i], single = q.i < 0 || q.i > 0 || m.none, sx = q.i < 0 ? mid : q.i > 0 || m.none ? px + (q.i + 1) * (W + CX) + W / 2 : px + W + CX / 2, sy = single ? y(g) + H - 4 : y(g) + C;
+      const single = q.i !== 0, sx = q.i < 0 ? mid : q.i > 0 ? px + (q.i + 1) * (W + CX) + W / 2 : px + W + CX / 2, sy = single ? y(g) + H - 8 : y(g) + C + 29;
       for (const k of q.kids) { branch(sx, sy, kx + k.at + W / 2, y(g + 1) + 4, g + 1); drawDown(k, kx, g + 1); kx += k.w + GX; }
     });
   };
@@ -44,8 +46,8 @@ function layout(by, focus) {
   const drawUp = (b, cx, g) => {
     if (!b.ps.length) return; let x = cx - (b.ps.reduce((s, q) => s + q.w, 0) + CX * (b.ps.length - 1)) / 2; const c = [];
     for (const q of b.ps) { const m = x + q.w / 2; c.push(m); node(q.id, m - W / 2, -(g + 1), { more: q.more || by.get(q.id).kids.length > 1 && g > 0 || by.get(q.id).mates.length > 1 }); drawUp(q, m, g + 1); x += q.w + CX; }
-    const py = y(-(g + 1)), two = c.length === 2, sx = two ? (c[0] + c[1]) / 2 : c[0], sy = two ? py + C : py + H - 4;
-    if (two) { const link = by.get(b.ps[0].id).mates.find(m => m.id === b.ps[1].id); if (link && !link.none) couple(`M${c[0] + 30} ${py + C}H${c[1] - 30}`, link.ended); else lines.push({ d: `M${c[0] + 30} ${py + C}H${c[1] - 30}`, cls: 'thin' }); }
+    const py = y(-(g + 1)), two = c.length === 2, sx = two ? (c[0] + c[1]) / 2 : c[0], sy = two ? py + C + 29 : py + H - 8;
+    if (two) { const link = by.get(b.ps[0].id).mates.find(m => m.id === b.ps[1].id); bond(c[0], c[1], py, link && !link.none ? link : null); }
     if (g === 0) root = [sx, sy]; branch(sx, sy, cx, y(-g) + 4, g + 1);
   };
   const f = by.get(focus), d = down(focus, 0, new Set()), fx = -d.at - W / 2; drawDown(d, fx, 0); drawUp(up(focus, 0), 0, 0);
@@ -60,14 +62,14 @@ const KIN = { parent: 'Parent', partner: 'Conjoint', child: 'Enfant', sibling: '
 async function render(host, [gArg, pArg], ctx) {
   const groups = ctx.me.groups; if (!groups.length) { host.append(ctx.page('Arbre', {}, empty('Aucun groupe', 'Il faut appartenir à un groupe pour partager un arbre.'))); return; }
   const remembered = ctx.store.get('tree') || {}, gid = (groups.find(g => g.id === +(gArg || remembered.last)) || groups[0]).id;
-  let data, by, focus = +pArg || remembered[gid], sel = null, view = { x: 0, y: 0, k: 1 }, box = null; const base = `/tree/${gid}`;
+  const at = moment(); let data, by, focus = +pArg || remembered[gid], sel = null, view = { x: 0, y: 0, k: 1 }, box = null; const base = `/tree/${gid}`;
   const canvas = h('div.canvas'), port = h('div.port', { tabindex: 0, 'aria-label': 'Arbre, déplaçable au doigt ou à la souris' }, canvas), dock = h('div.dock'), body = h('div.treebody');
   const apply = () => { canvas.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.k})`; };
   const zoom = (f, cx = port.clientWidth / 2, cy = port.clientHeight / 2) => { const k = Math.min(1.8, Math.max(.2, view.k * f)), r = k / view.k; view = { k, x: cx - (cx - view.x) * r, y: cy - (cy - view.y) * r }; apply(); };
   function fit(all) {
     const w = port.clientWidth - (port.clientWidth < 700 ? 56 : 0), ht = port.clientHeight - dock.offsetHeight - 12; if (!w || !box) return;
-    const k = Math.min(1.2, (w - 28) / (box.x2 - box.x1), (ht - 28) / (box.y2 - box.y1));
-    if (all || k >= .6) { const z = Math.max(.2, k); view = { k: z, x: (w - (box.x1 + box.x2) * z) / 2, y: (ht - (box.y1 + box.y2) * z) / 2 }; }
+    const k = Math.min(1.55, (w - 28) / (box.x2 - box.x1), (ht - 78) / (box.y2 - box.y1));
+    if (all || k >= .6) { const z = Math.max(.2, k); view = { k: z, x: (w - (box.x1 + box.x2) * z) / 2, y: ht - 6 - box.y2 * z }; }
     else { const z = Math.max(.6, Math.min(.85, k * 1.6)); view = { k: z, x: w / 2, y: Math.min(ht / 2 - H / 2 * z, ht - box.y2 * z - 14 > 0 ? ht - box.y2 * z - 14 : 1e9) }; }
     apply();
   }
@@ -77,10 +79,17 @@ async function render(host, [gArg, pArg], ctx) {
     if (!by.has(focus)) focus = data.persons.reduce((a, p) => by.get(p.id).kids.length + by.get(p.id).parents.length > by.get(a).kids.length + by.get(a).parents.length ? p.id : a, data.persons[0].id);
     if (sel && !by.has(sel)) sel = null;
     ctx.store.set('tree', { ...(ctx.store.get('tree') || {}), last: gid, [gid]: focus });
-    const { nodes, lines } = layout(by, focus), x1 = Math.min(...nodes.map(n => n.x)), x2 = Math.max(...nodes.map(n => n.x)) + W, y1 = Math.min(...nodes.map(n => n.y)) - 6, y2 = Math.max(...nodes.map(n => n.y)) + H; box = { x1, x2, y1, y2 };
-    const pad = 40, art = svg(`<svg class="links" width="${x2 - x1 + 2 * pad}" height="${y2 - y1 + 2 * pad}" viewBox="${x1 - pad} ${y1 - pad} ${x2 - x1 + 2 * pad} ${y2 - y1 + 2 * pad}" aria-hidden="true">${lines.map(l => l.p ? `<path class="limb" stroke-width="${l.w}" d="M${l.p[0]} ${l.p[1]}C${l.p.slice(2).join(' ')}"/>` : `<path class="${l.cls}" d="${l.d}"/>`).join('')}${lines.filter(l => l.p).map((l, i) => leaves(l.p, i)).join('')}</svg>`);
+    const { nodes, lines } = layout(by, focus), x1 = Math.min(...nodes.map(n => n.x)), x2 = Math.max(...nodes.map(n => n.x)) + W, y1 = Math.min(...nodes.map(n => n.y)) - 30, y2 = Math.max(...nodes.map(n => n.y)) + H; box = { x1, x2, y1, y2: y2 + 62 };
+    const pad = 90, ground = y2 + 46, cx = nodes.find(n => n.main).x + W / 2, low = nodes.filter(n => n.y + H === y2), solo = low.length === 1 && low[0].main;
+    // Un bouquet de feuillage derrière chaque portrait, différent d'une personne à l'autre.
+    const bush = n => { const r = i => ((n.id * 73 + i * 41) % 17) / 17, px = n.x + W / 2, py = n.y + 42; return [[-40, 6, 34], [38, 4, 36], [-20, -30, 34], [22, -30, 33], [0, 12, 50]].map(([dx, dy, q], i) => [px + dx + r(i) * 10 - 5, py + dy + r(i + 5) * 8 - 4, q + r(i + 9) * 7, (n.id + i) % 3]); };
+    const bushes = nodes.flatMap(bush), dot = (c, up = 0) => ([bx, by, q, t]) => `<circle class="${c}${up ? '' : t}" cx="${bx.toFixed(1)}" cy="${(by - up).toFixed(1)}" r="${q.toFixed(1)}"/>`;
+    const stems = low.map(n => { const a = n.x + W / 2, w = solo ? 15 : 5, f = solo ? 34 : 10, t = n.y + H - 30; return `<path class="stem" d="M${a - w} ${t}C${a - w} ${ground - 14} ${a - w - 4} ${ground - 4} ${a - f} ${ground + 14}H${a + f}C${a + w + 4} ${ground - 4} ${a + w} ${ground - 14} ${a + w} ${t}Z"/>`; }).join('');
+    const hearts = lines.filter(l => l.heart).map(({ heart: [a, b, ended] }) => `<g transform="translate(${a} ${b})"><circle class="knot" r="12"/><path class="heart${ended ? ' ended' : ''}" d="M0 6.500C-8 0 -6.500 -6 -3 -6C-1 -6 0 -4 0 -3C0 -4 1 -6 3 -6C6.500 -6 8 0 0 6.500Z"/></g>`).join('');
+    const tufts = Array.from({ length: 15 }, (_, i) => { const a = cx + (i - 7) * 74 + (i * 37) % 30, b = ground + ((a - cx) / 1500) ** 2 * 220 + 16 + (i * 13) % 26; return `<path class="tuft" d="M${a - 7} ${b}q2 -9 -2 -15q7 5 8 15q1 -13 7 -18q-1 10 1 18z"/>`; }).join('');
+    const art = svg(`<svg class="links" width="${x2 - x1 + 2 * pad}" height="${y2 - y1 + 2 * pad}" viewBox="${x1 - pad} ${y1 - pad} ${x2 - x1 + 2 * pad} ${y2 - y1 + 2 * pad}" aria-hidden="true"><ellipse class="earth" cx="${cx}" cy="${ground + 1500}" rx="4200" ry="1500"/>${tufts}${stems}${lines.map(l => l.p ? `<path class="limb" stroke-width="${l.w}" d="M${l.p[0]} ${l.p[1]}C${l.p.slice(2).join(' ')}"/>` : '').join('')}${lines.filter(l => l.p).map((l, i) => leaves(l.p, i)).join('')}${at.season === 'winter' ? bushes.map(dot('snowcap', 6)).join('') : ''}${bushes.map(dot('leaf')).join('')}${lines.filter(l => l.cls).map(l => `<path class="bond" d="${l.d}"/>`).join('')}${hearts}</svg>`);
     art.style.left = x1 - pad + 'px'; art.style.top = y1 - pad + 'px';
-    canvas.replaceChildren(art, ...nodes.map(n => { const p = by.get(n.id); return h('button.person', { 'data-id': n.id, class: `${n.main ? 'main' : ''}${p.dead ? ' dead' : ''}${n.id === sel ? ' sel' : ''}`, css: { left: n.x + 'px', top: n.y + 'px' }, 'aria-pressed': String(n.id === sel), onclick: () => { if (!dragged) choose(n.id); } }, avatar(p), h('b', p.first), h('small', p.dead ? years(p) : [p.last, years(p)].filter(Boolean).join(' ')), p.notes > 0 && h('em', { title: plural(p.notes, 'note') }, icon('note')), n.more && h('i', { title: 'D’autres proches ne sont pas affichés ici' }, '+')); }));
+    canvas.replaceChildren(art, ...nodes.map(n => { const p = by.get(n.id); return h('button.person', { 'data-id': n.id, class: `${n.main ? 'main' : ''}${p.dead ? ' dead' : ''}${n.id === sel ? ' sel' : ''}`, css: { left: n.x + 'px', top: n.y + 'px' }, 'aria-pressed': String(n.id === sel), onclick: () => { if (!dragged) choose(n.id); } }, avatar(p), h('span.plate', h('b', p.first), p.last && h('span', p.last), years(p) && h('small', years(p))), p.notes > 0 && h('em', { title: plural(p.notes, 'note') }, icon('note')), n.more && h('i', { title: 'D’autres proches ne sont pas affichés ici' }, '+')); }));
     if (!body.contains(port)) body.replaceChildren(port, h('div.zoom', ibtn('plus', 'Agrandir', () => zoom(1.3)), ibtn('minus', 'Réduire', () => zoom(1 / 1.3)), ibtn('target', 'Tout afficher', () => fit(true))), dock);
     drawDock(); if (refit) requestAnimationFrame(() => fit());
   }
@@ -150,7 +159,8 @@ async function render(host, [gArg, pArg], ctx) {
   }
   const list = () => { const s = sheet(plural(data.persons.length, 'personne'), picker([...data.persons].sort((a, b) => full(a).localeCompare(full(b), 'fr')), p => { s.close(); sel = p.id; center(p.id); })); };
   document.body.classList.add('fixed');
-  host.append(ctx.page('Arbre', { cls: 'treepage', wide: true, actions: [groups.length > 1 && select(groups.map(g => [g.id, g.name]), gid, { 'aria-label': 'Groupe', onchange: e => ctx.go('arbre/' + e.target.value) }), ibtn('list', 'Liste et recherche', list), ibtn('plus', 'Ajouter une personne', create)] }, body));
+  host.append(ctx.page('Arbre', { cls: `treepage scene ${at.phase} ${at.season} s-${at.season}`, wide: true, actions: [groups.length > 1 && select(groups.map(g => [g.id, g.name]), gid, { 'aria-label': 'Groupe', onchange: e => ctx.go('arbre/' + e.target.value) }), ibtn('list', 'Liste et recherche', list), ibtn('plus', 'Ajouter une personne', create)] }, body));
+  host.firstChild.prepend(sky(at), h('div.farhill', crest(1)), ...(at.season === 'winter' ? [snow()] : []));
   await load(true);
   let bw = 0; const ro = new ResizeObserver(() => { if (body.clientWidth !== bw) { bw = body.clientWidth; fit(); } }); ro.observe(body);
   const again = d => { if (!d?.group || d.group === gid) load().catch(() => {}); }, off = [ctx.on('people', again), ctx.on('resume', again)];
