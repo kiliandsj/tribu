@@ -1,5 +1,5 @@
 // Réseau d'abord, copie locale en secours : pas de version périmée, et l'appli s'ouvre hors ligne.
-const CACHE = 'tribu-6';
+const CACHE = 'tribu-7';
 const SHELL = ['/', '/style.css', '/app.js', '/ui.js', '/scene.js', '/photo.js', '/shared/sudoku.js', '/modules/games.js', '/modules/sudoku.js', '/modules/birthdays.js', '/modules/tree.js', '/modules/admin.js', '/modules/account.js',
   '/icons/icon.svg', '/fonts/figtree-latin-wght-normal.woff2', '/fonts/bricolage-grotesque-latin-wght-normal.woff2'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); });

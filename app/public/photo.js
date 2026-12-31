@@ -1,11 +1,10 @@
 // Portraits : affichage, recadrage dans le navigateur, envoi.
 import { h, api, act, sheet, toast } from './ui.js';
 export const avatar = (p, cls = '') => h('span.pic', { class: `${cls} tone${p.id % 6}` }, p.photo ? h('img', { src: `/api/people/${p.id}/photo/${p.photo}`, alt: '', loading: 'lazy', draggable: 'false' }) : [...(p.first || '?')][0].toUpperCase());
-export function pickPhoto(p, done) {
-  const f = h('input', { type: 'file', accept: 'image/*', onchange: async () => { const file = f.files[0]; if (!file) return; try { crop(p, await load(file), done); } catch { toast('Cette image ne peut pas être lue. Essaie un JPEG ou un PNG.', { bad: true }); } } }); f.click();
-}
+// Décode l'image ; si la voie rapide échoue ou se bloque, on passe par une balise <img>.
 async function load(file) {
-  try { return await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch { /* anciens navigateurs */ }
+  const quick = createImageBitmap(file, { imageOrientation: 'from-image' }), late = new Promise((_, no) => setTimeout(() => no(new Error('délai')), 6000));
+  try { return await Promise.race([quick, late]); } catch { /* anciens navigateurs, formats particuliers */ }
   const u = URL.createObjectURL(file); try { const i = new Image(); i.src = u; await i.decode(); return i; } finally { setTimeout(() => URL.revokeObjectURL(u), 1000); }
 }
 function crop(p, img, done) {
@@ -18,4 +17,13 @@ function crop(p, img, done) {
     h('div.row.end', h('button.btn', { onclick: () => s.close() }, 'Annuler'), h('button.btn.main', { onclick: act(async () => { const r = await api('PUT', `/people/${p.id}/photo`, { image: c.toDataURL('image/jpeg', .84) }); s.close(); await done(r.photo); }) }, 'Utiliser cette photo')));
   draw();
 }
-export const portrait = (p, edit, done) => h('div.portrait', avatar(p, 'xl'), edit && h('div', h('button.btn', { onclick: () => pickPhoto(p, done) }, p.photo ? 'Changer la photo' : 'Ajouter une photo'), p.photo && h('button.link', { onclick: act(async () => { await api('DELETE', `/people/${p.id}/photo`); await done(null); }) }, 'Retirer')));
+export function portrait(p, edit, done) {
+  if (!edit) return h('div.portrait', avatar(p, 'xl'));
+  const name = p.photo ? 'Changer la photo' : 'Ajouter une photo', btn = h('button.btn', { onclick: () => { file.value = ''; file.click(); } }, name);
+  // Le champ doit rester dans la page : Safari oublie un champ détaché pendant que le sélecteur est ouvert, et le choix se perd.
+  const file = h('input.offscreen', { type: 'file', accept: 'image/*', tabindex: -1, 'aria-hidden': 'true', onchange: async () => {
+    const f = file.files[0]; if (!f || btn.disabled) return; btn.disabled = true; btn.textContent = 'Ouverture de la photo…';
+    try { const img = await load(f); if (btn.isConnected) crop(p, img, done); } catch { toast('Cette image ne peut pas être lue. Essaie un JPEG ou un PNG.', { bad: true }); } finally { btn.disabled = false; btn.textContent = name; }
+  } });
+  return h('div.portrait', avatar(p, 'xl'), file, h('div', btn, p.photo && h('button.link', { onclick: act(async () => { await api('DELETE', `/people/${p.id}/photo`); await done(null); }) }, 'Retirer')));
+}
