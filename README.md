@@ -1,6 +1,6 @@
 # Tribu
 
-Application web auto-hébergée pour la famille et les amis : sudoku (solo et battle à deux), problèmes d'échecs, mot caché, anniversaires partagés et arbre généalogique avec photos et notes. Elle s'installe sur téléphone et tablette, et s'utilise aussi sur PC. Le compte principal choisit les services et les groupes de chaque personne.
+Application web auto-hébergée pour la famille et les amis : sudoku (solo et battle à deux), problèmes d'échecs, mot caché, géographie de la France, anniversaires partagés et arbre généalogique avec photos et notes. Elle s'installe sur téléphone et tablette, et s'utilise aussi sur PC. Le compte principal choisit les services et les groupes de chaque personne.
 
 Node.js et SQLite. Rien à installer : la seule bibliothèque externe, chess.js, est incluse.
 

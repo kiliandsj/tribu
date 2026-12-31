@@ -58,7 +58,7 @@ test('battle : même grille, pénalité, premier gagnant', async () => {
   assert.deepEqual(r.gain.lines, [['Battle facile, 100 % remplie', 50], ['Victoire', 15], ['Première partie du jour', 20]]); assert.deepEqual(r.gain.badges.map(x => x.id), ['b1', 'bpur']); assert.equal(r.gain.xp, 85 + 75); assert.equal((await A.ok('GET', P)).gain.id, r.gain.id); assert.equal((await B.ok('GET', P)).gain, null); assert.equal((await A.ok('GET', '/home')).xp.xp, 160); assert.deepEqual((await A.ok('GET', '/home')).sudoku.score, { won: 1, lost: 0 });
 });
 test('tous les jeux : accès sans les services de la famille', async () => {
-  const E = new C('8.8.8.8'), e = await join2(E, 'Eve', { modules: ['*games'], groups: [fam] }); assert.deepEqual(e.modules, ['sudoku', 'chess', 'word']); await E.no(403, 'GET', '/birthdays'); await E.no(403, 'GET', `/tree/${fam}`); assert.deepEqual(Object.keys(await E.ok('GET', '/home')), ['sudoku', 'chess', 'word', 'xp']); assert.ok((await E.ok('GET', '/sudoku')).opponents.some(o => o.name === 'Bob'));
+  const E = new C('8.8.8.8'), e = await join2(E, 'Eve', { modules: ['*games'], groups: [fam] }); assert.deepEqual(e.modules, ['sudoku', 'chess', 'word', 'geo']); await E.no(403, 'GET', '/birthdays'); await E.no(403, 'GET', `/tree/${fam}`); assert.deepEqual(Object.keys(await E.ok('GET', '/home')), ['sudoku', 'chess', 'word', 'geo', 'xp']); assert.ok((await E.ok('GET', '/sudoku')).opponents.some(o => o.name === 'Bob'));
 });
 test('échecs : problème du jour jugé par le serveur, jeu libre et niveau', async () => {
   const E = new C('8.8.4.4'); await E.ok('POST', '/login', { name: 'Eve', code: '482913' }); await B.no(403, 'GET', '/chess');
@@ -81,6 +81,13 @@ test('mot caché : marques, dictionnaire, secret, indices, fin de partie', async
   assert.equal((await A.ok('POST', P + 'guess', { key: a.key, word })).gain, undefined);
   for (const len of [5, 6, 7, 8]) { const n = await A.ok('POST', '/word/new', { len }); assert.equal(n.len, len); assert.equal(n.word, null); }
   const n = await A.ok('POST', '/word/new', { len: 5 }); let l; for (const word of ['arbre', 'balle', 'chien', 'corde', 'danse', 'ecole', 'fleur', 'genou']) if (!l?.done) l = await A.ok('POST', '/word/libre/guess', { key: n.key, word }); assert.ok(l.done); assert.ok(l.word); if (!l.done.solved) assert.deepEqual(l.gain.lines, [['Mot non trouvé', 5]]);
+});
+test('géographie : cartes complètes, points, records', async () => {
+  const m = await (await fetch(U + '/maps/france.json')).json(); assert.equal(Object.keys(m.reg).length, 18); assert.equal(Object.keys(m.dep).length, 101); for (const d of Object.values(m.dep)) { assert.ok(m.reg[d.r]); assert.ok(d.d.every(x => /^M[\d l.z-]+/.test(x[1]))); }
+  await B.no(403, 'GET', '/geo'); await A.no(400, 'POST', '/geo/start', { quiz: 'x', mode: 'normal' }); const s = await A.ok('POST', '/geo/start', { quiz: 'reg', mode: 'expert' }); assert.equal(new Set(s.ids).size, 18);
+  await A.no(400, 'POST', '/geo/finish', { key: s.key, misses: {} }); await A.no(409, 'POST', '/geo/finish', { key: 1 }); await new Promise(r => setTimeout(r, 9050));
+  const f = await A.ok('POST', '/geo/finish', { key: s.key, misses: { [s.ids[0]]: 1, [s.ids[1]]: 3 } }); assert.equal(f.points, 1650); assert.equal(f.errors, 4); assert.equal(f.record, true); assert.deepEqual(f.gain.lines.slice(0, 3), [['Les régions', 20], ['Sans frontières', 6], ['Erreurs', -2]]); assert.equal(f.board[0].me, true);
+  await A.no(409, 'POST', '/geo/finish', { key: s.key, misses: {} }); assert.equal((await A.ok('POST', '/geo/start', { quiz: 'dep', mode: 'facile' })).ids.length, 101);
 });
 test('solo et suppression de compte', async () => {
   await B.ok('POST', '/sudoku/solo', { level: 'facile' }); await B.ok('DELETE', '/sudoku/solo'); assert.equal((await B.ok('GET', '/sudoku')).solo, null);

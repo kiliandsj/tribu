@@ -3,6 +3,7 @@ import { moment, sky, snow, crest } from './scene.js';
 import sudoku from './modules/sudoku.js';
 import chess from './modules/chess.js';
 import word from './modules/word.js';
+import geo from './modules/geo.js';
 import birthdays from './modules/birthdays.js';
 import tree from './modules/tree.js';
 import { gamesHub, gamesPlace } from './modules/games.js';
@@ -11,7 +12,7 @@ import * as account from './modules/account.js';
 import admin from './modules/admin.js';
 
 // ---- Modules côté interface : ajouter une ligne ici pour un nouveau service ----
-const GAMES = [sudoku, chess, word]; // rangés dans l'espace Jeux
+const GAMES = [sudoku, chess, word, geo]; // rangés dans l'espace Jeux
 const SERVICES = [birthdays, tree]; // chacun a sa colline sur l'accueil
 const MODULES = [...GAMES, ...SERVICES];
 
