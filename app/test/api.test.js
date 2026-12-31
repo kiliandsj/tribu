@@ -1,5 +1,6 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process'; import { mkdtempSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path';
+import { Chess } from '../public/vendor/chess.js';
 import { generate, rate, countSolutions, LEVELS } from '../public/shared/sudoku.js';
 const PORT = 8123, U = `http://127.0.0.1:${PORT}`; let srv;
 class C { constructor(ip) { this.ip = ip; } async r(m, p, b, h = {}) { const r = await fetch(U + '/api' + p, { method: m, headers: { 'X-Tribu': '1', 'X-Forwarded-For': this.ip, Cookie: this.c || '', ...h }, body: b && JSON.stringify(b) }); const c = r.headers.get('set-cookie'); if (c) this.c = c.split(';')[0]; return { s: r.status, d: await r.json() }; }
@@ -54,7 +55,16 @@ test('battle : même grille, pénalité, premier gagnant', async () => {
   let r; for (const i of holes) r = await A.ok('POST', P + '/move', { cell: i, value: sol[i] }); assert.equal(r.won, true); assert.equal((await B.ok('GET', P)).won, false); assert.deepEqual((await A.ok('GET', '/home')).sudoku.score, { won: 1, lost: 0 });
 });
 test('tous les jeux : accès sans les services de la famille', async () => {
-  const E = new C('8.8.8.8'), e = await join2(E, 'Eve', { modules: ['*games'], groups: [fam] }); assert.deepEqual(e.modules, ['sudoku']); await E.no(403, 'GET', '/birthdays'); await E.no(403, 'GET', `/tree/${fam}`); assert.deepEqual(Object.keys(await E.ok('GET', '/home')), ['sudoku']); assert.ok((await E.ok('GET', '/sudoku')).opponents.some(o => o.name === 'Bob'));
+  const E = new C('8.8.8.8'), e = await join2(E, 'Eve', { modules: ['*games'], groups: [fam] }); assert.deepEqual(e.modules, ['sudoku', 'chess']); await E.no(403, 'GET', '/birthdays'); await E.no(403, 'GET', `/tree/${fam}`); assert.deepEqual(Object.keys(await E.ok('GET', '/home')), ['sudoku', 'chess']); assert.ok((await E.ok('GET', '/sudoku')).opponents.some(o => o.name === 'Bob'));
+});
+test('échecs : problème du jour jugé par le serveur, jeu libre et niveau', async () => {
+  const E = new C('8.8.4.4'); await E.ok('POST', '/login', { name: 'Eve', code: '482913' }); await B.no(403, 'GET', '/chess');
+  const a = await A.ok('POST', '/chess/daily'), e = await E.ok('POST', '/chess/daily'); assert.equal(a.id, e.id); assert.equal(a.solution, null); assert.equal(a.past.length, 1);
+  await A.no(409, 'POST', '/chess/daily/move', { day: '2020-01-01', move: 'e2e4' }); const sol = (await E.ok('POST', '/chess/daily/solution', { day: a.day })).solution; assert.ok(sol.length >= 4);
+  const g = new Chess(a.fen); g.move(sol[0]); const bad = g.moves({ verbose: true }).map(m => m.lan).find(m => m !== sol[1] && !new Chess(g.fen()).move(m).san.includes('#')); assert.equal((await A.ok('POST', '/chess/daily/move', { day: a.day, move: bad })).ok, false); await A.no(400, 'POST', '/chess/daily/move', { day: a.day, move: 'a1a1' });
+  let r; for (let i = 1; i < sol.length; i += 2) { r = await A.ok('POST', '/chess/daily/move', { day: a.day, move: sol[i] }); assert.equal(r.ok, true); } assert.equal(r.done.solved, true); assert.equal(r.done.errors, 1); assert.equal(r.board.length, 1);
+  for (const level of ['debutant', 'facile', 'moyen', 'difficile', 'expert', 'adapte']) { const n = await A.ok('POST', '/chess/next', { level, theme: 'fork' }); assert.ok(n.tags.includes('fork')); }
+  const n = await A.ok('POST', '/chess/next', { level: 'moyen', theme: 'tous' }), x = await A.ok('POST', '/chess/result', { id: n.id, clean: true }); assert.ok(x.change > 0); assert.equal((await A.ok('POST', '/chess/result', { id: n.id, clean: true })).change, 0);
 });
 test('solo et suppression de compte', async () => {
   await B.ok('POST', '/sudoku/solo', { level: 'facile' }); await B.ok('DELETE', '/sudoku/solo'); assert.equal((await B.ok('GET', '/sudoku')).solo, null);

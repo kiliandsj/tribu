@@ -44,6 +44,7 @@ const st = sql => { let s = cache.get(sql); if (!s) cache.set(sql, s = db.prepar
 export const all = (sql, ...a) => st(sql).all(...a);
 export const get = (sql, ...a) => st(sql).get(...a);
 export const run = (sql, ...a) => st(sql).run(...a);
+export const exec = sql => db.exec(sql); // tables propres à un module
 export function tx(fn) { db.exec('BEGIN IMMEDIATE'); try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } }
 
 // Une copie cohérente par jour, 14 conservées.

@@ -7,6 +7,7 @@ import { backup } from './db.js';
 import './accounts.js';
 // ---- Modules actifs : ajouter une ligne ici pour un nouveau service ----
 import './modules/sudoku.js';
+import './modules/chess.js';
 import './modules/people.js';
 
 const PUBLIC = fileURLToPath(new URL('../public/', import.meta.url));

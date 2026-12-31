@@ -1,6 +1,7 @@
 import { h, icon, ibtn, api, toast, oops, act } from './ui.js';
 import { moment, sky, snow, crest } from './scene.js';
 import sudoku from './modules/sudoku.js';
+import chess from './modules/chess.js';
 import birthdays from './modules/birthdays.js';
 import tree from './modules/tree.js';
 import { gamesHub, gamesPlace } from './modules/games.js';
@@ -8,7 +9,7 @@ import * as account from './modules/account.js';
 import admin from './modules/admin.js';
 
 // ---- Modules côté interface : ajouter une ligne ici pour un nouveau service ----
-const GAMES = [sudoku];           // rangés dans l'espace Jeux
+const GAMES = [sudoku, chess];           // rangés dans l'espace Jeux
 const SERVICES = [birthdays, tree]; // chacun a sa colline sur l'accueil
 const MODULES = [...GAMES, ...SERVICES];
 

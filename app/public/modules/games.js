@@ -2,10 +2,10 @@
 import { h, api, ibtn } from '../ui.js';
 import { moment, sky, snow, crest, wheelArt, plotArt } from '../scene.js';
 
-const rank = p => p.state === 'challenge' ? 0 : p.state === 'progress' ? 1 : 2;
+const rank = p => p.state === 'challenge' ? 0 : p.state === 'progress' ? 1 : p.state === 'daily' ? 2 : 3;
 // Résumé pour l'encart de l'accueil : d'abord les défis, puis les parties en cours.
 export function gamesPlace(games, data) {
-  const all = games.map(g => ({ g, p: g.place(data[g.id]) })).sort((a, b) => rank(a.p) - rank(b.p)), top = all[0], live = top && rank(top.p) < 2;
+  const all = games.map(g => ({ g, p: g.place(data[g.id]) })).sort((a, b) => rank(a.p) - rank(b.p)), top = all[0], live = top && rank(top.p) < 3;
   return { art: wheelArt(games.length, top?.p.state === 'challenge'), text: live ? `${top.g.name} : ${top.p.text}` : games.length > 1 ? `${games.length} jeux` : games[0].name, action: live ? top.p.action : ['Jouer', 'jeux'] };
 }
 export const gamesHub = games => async function render(host, _, ctx) {

@@ -1,4 +1,5 @@
 import { h, api, icon, ibtn, act, sheet, confirmSheet, clock, toast, oops, select, field, form, plural, check } from '../ui.js';
+import { fullscreen } from '../play.js';
 import { towerArt, levelArt } from '../scene.js';
 import { LEVELS, PEERS, UNITS, ROW, COL, BOX, hint } from '../shared/sudoku.js';
 const level = id => LEVELS.find(l => l.id === id)?.name || id;
@@ -38,22 +39,6 @@ function board({ puzzle, onDigit, tools }) {
   const wave = () => cells.forEach((c, i) => { c.style.setProperty('--d', (ROW[i] + COL[i]) * 45 + 'ms'); c.classList.add('wave'); });
   draw(); return { s, el, pad, draw, key, clearPeers, wave };
 }
-// Mode jour ou nuit du jeu : celui de l'appareil au départ, puis le dernier choix, mémorisé sur l'appareil.
-function daylight(ctx) {
-  const system = matchMedia('(prefers-color-scheme: dark)'), metas = [...document.querySelectorAll('meta[name=theme-color]')], before = metas.map(m => m.content), b = h('button.ib', { onclick: () => { ctx.store.set('day', !day()); paint(); } });
-  const day = () => ctx.store.get('day') ?? !system.matches;
-  function paint() { const d = day(), label = d ? 'Passer en mode nuit' : 'Passer en mode jour'; document.body.classList.toggle('day', d); document.body.classList.toggle('dark', !d); b.replaceChildren(icon(d ? 'moon' : 'sun')); b.title = label; b.setAttribute('aria-label', label); metas.forEach(m => { m.content = d ? '#dde5ef' : '#12143a'; }); }
-  paint(); system.addEventListener('change', paint);
-  return { button: b, off: () => { system.removeEventListener('change', paint); metas.forEach((m, i) => { m.content = before[i]; }); } };
-}
-function fullscreen(ctx) {
-  const light = daylight(ctx);
-  const b = document.documentElement.requestFullscreen && !matchMedia('(display-mode: standalone)').matches && ibtn('full', 'Plein écran', () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {}));
-  let lock; const awake = async () => { try { if (!document.hidden) lock = await navigator.wakeLock?.request('screen'); } catch { /* non disponible */ } }; awake(); document.addEventListener('visibilitychange', awake);
-  document.body.classList.add('immersive');
-  return { button: [light.button, b], off: () => { light.off(); document.removeEventListener('visibilitychange', awake); lock?.release().catch(() => {}); if (document.fullscreenElement) document.exitFullscreen(); } };
-}
-
 // ---- Partie solo ----
 async function solo(host, ctx) {
   const local = ctx.store.get('solo'); let g;
