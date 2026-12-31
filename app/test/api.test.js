@@ -2,6 +2,7 @@ import test from 'node:test'; import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process'; import { mkdtempSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path';
 import { Chess } from '../public/vendor/chess.js';
 import { need, levelOf, progress } from '../public/shared/levels.js';
+import { marks, plain } from '../public/shared/word.js';
 import { generate, rate, countSolutions, LEVELS } from '../public/shared/sudoku.js';
 const PORT = 8123, U = `http://127.0.0.1:${PORT}`; let srv;
 class C { constructor(ip) { this.ip = ip; } async r(m, p, b, h = {}) { const r = await fetch(U + '/api' + p, { method: m, headers: { 'X-Tribu': '1', 'X-Forwarded-For': this.ip, Cookie: this.c || '', ...h }, body: b && JSON.stringify(b) }); const c = r.headers.get('set-cookie'); if (c) this.c = c.split(';')[0]; return { s: r.status, d: await r.json() }; }
@@ -57,7 +58,7 @@ test('battle : même grille, pénalité, premier gagnant', async () => {
   assert.deepEqual(r.gain.lines, [['Battle facile, 100 % remplie', 50], ['Victoire', 15], ['Première partie du jour', 20]]); assert.deepEqual(r.gain.badges.map(x => x.id), ['b1', 'bpur']); assert.equal(r.gain.xp, 85 + 75); assert.equal((await A.ok('GET', P)).gain.id, r.gain.id); assert.equal((await B.ok('GET', P)).gain, null); assert.equal((await A.ok('GET', '/home')).xp.xp, 160); assert.deepEqual((await A.ok('GET', '/home')).sudoku.score, { won: 1, lost: 0 });
 });
 test('tous les jeux : accès sans les services de la famille', async () => {
-  const E = new C('8.8.8.8'), e = await join2(E, 'Eve', { modules: ['*games'], groups: [fam] }); assert.deepEqual(e.modules, ['sudoku', 'chess']); await E.no(403, 'GET', '/birthdays'); await E.no(403, 'GET', `/tree/${fam}`); assert.deepEqual(Object.keys(await E.ok('GET', '/home')), ['sudoku', 'chess', 'xp']); assert.ok((await E.ok('GET', '/sudoku')).opponents.some(o => o.name === 'Bob'));
+  const E = new C('8.8.8.8'), e = await join2(E, 'Eve', { modules: ['*games'], groups: [fam] }); assert.deepEqual(e.modules, ['sudoku', 'chess', 'word']); await E.no(403, 'GET', '/birthdays'); await E.no(403, 'GET', `/tree/${fam}`); assert.deepEqual(Object.keys(await E.ok('GET', '/home')), ['sudoku', 'chess', 'word', 'xp']); assert.ok((await E.ok('GET', '/sudoku')).opponents.some(o => o.name === 'Bob'));
 });
 test('échecs : problème du jour jugé par le serveur, jeu libre et niveau', async () => {
   const E = new C('8.8.4.4'); await E.ok('POST', '/login', { name: 'Eve', code: '482913' }); await B.no(403, 'GET', '/chess');
@@ -68,6 +69,18 @@ test('échecs : problème du jour jugé par le serveur, jeu libre et niveau', as
   for (const level of ['debutant', 'facile', 'moyen', 'difficile', 'expert', 'adapte']) { const n = await A.ok('POST', '/chess/next', { level, theme: 'fork' }); assert.ok(n.tags.includes('fork')); }
   const n = await A.ok('POST', '/chess/next', { level: 'moyen', theme: 'tous' }), x = await A.ok('POST', '/chess/result', { id: n.id, clean: true }); assert.ok(x.change > 0); assert.equal(x.gain.lines[0][1], 15); assert.equal((await A.ok('POST', '/chess/result', { id: n.id, clean: true })).change, 0);
   const s = await A.ok('POST', '/chess/next', { level: 'moyen', theme: 'tous' }), before = (await A.ok('GET', '/progress')).xp; assert.equal((await A.ok('POST', '/chess/result', { id: s.id, clean: false, shown: true })).gain, null); const g2 = await A.ok('GET', '/progress'); assert.equal(g2.xp, before); assert.equal(g2.xp, g2.games.sudoku + g2.games.chess + 25); assert.equal(g2.days, 1);
+});
+test('mot caché : marques, dictionnaire, secret, indices, fin de partie', async () => {
+  assert.equal(marks('allee', 'ballon'.slice(0, 5)), '11200'); assert.equal(marks('ecole', 'melee'), '10012'); assert.equal(marks('arbre', 'arbre'), '22222');
+  await B.no(403, 'GET', '/word'); const E = new C('8.8.4.4'); await E.ok('POST', '/login', { name: 'Eve', code: '482913' });
+  const a = await A.ok('POST', '/word/jour/open'), e = await E.ok('POST', '/word/jour/open'), P = '/word/jour/'; assert.equal(a.len, e.len); assert.equal(a.word, null); assert.equal(a.board, null);
+  await A.no(409, 'POST', P + 'guess', { key: 1, word: 'x' }); await A.no(400, 'POST', P + 'guess', { key: a.key, word: 'ab' }); const z = await A.ok('POST', P + 'guess', { key: a.key, word: 'z'.repeat(a.len) }); assert.ok(z.refused); assert.equal(z.rows.length, 0);
+  const gu = await E.ok('POST', P + 'giveup', { key: e.key }), word = plain(gu.word); assert.equal(gu.gain, null); assert.equal(gu.done.solved, false); assert.equal((await A.ok('GET', '/word')).board[0].rows, null);
+  const h1 = await A.ok('POST', P + 'hint', { key: a.key }); const [[i, c]] = Object.entries(h1.hints); assert.equal(word[i], c);
+  const w = await A.ok('POST', P + 'guess', { key: a.key, word: gu.word.toUpperCase() }); assert.equal(w.done.solved, true); assert.deepEqual(w.gain.lines.map(x => x[0]).slice(0, 3), [`Mot de ${a.len} lettres`, '1 indice', 'Mot du jour']); assert.equal(w.board[0].name, 'Kil'); assert.equal(w.board[1].solved, false);
+  assert.equal((await A.ok('POST', P + 'guess', { key: a.key, word })).gain, undefined);
+  for (const len of [5, 6, 7, 8]) { const n = await A.ok('POST', '/word/new', { len }); assert.equal(n.len, len); assert.equal(n.word, null); }
+  const n = await A.ok('POST', '/word/new', { len: 5 }); let l; for (const word of ['arbre', 'balle', 'chien', 'corde', 'danse', 'ecole', 'fleur', 'genou']) if (!l?.done) l = await A.ok('POST', '/word/libre/guess', { key: n.key, word }); assert.ok(l.done); assert.ok(l.word); if (!l.done.solved) assert.deepEqual(l.gain.lines, [['Mot non trouvé', 5]]);
 });
 test('solo et suppression de compte', async () => {
   await B.ok('POST', '/sudoku/solo', { level: 'facile' }); await B.ok('DELETE', '/sudoku/solo'); assert.equal((await B.ok('GET', '/sudoku')).solo, null);

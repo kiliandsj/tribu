@@ -64,6 +64,8 @@ export const userModules = u => { if (u.is_admin) return [...modules.keys()]; co
 export const userGroups = u => u.is_admin
   ? all('SELECT id, name, 1 AS can_edit FROM groups ORDER BY name')
   : all('SELECT g.id, g.name, m.can_edit FROM groups g JOIN members m ON m.group_id=g.id WHERE m.user_id=? ORDER BY g.name', u.id);
+// Les personnes visibles dans un classement : mêmes groupes, plus le compte principal.
+export const closeTo = u => { const mine = new Set(userGroups(u).map(g => g.id)); return o => o.id === u.id || !!u.is_admin || !!o.is_admin || userGroups(o).some(g => mine.has(g.id)); };
 export function inGroup(u, gid) { const g = userGroups(u).find(g => g.id === Number(gid)); need(g, 403, 'Tu ne fais pas partie de ce groupe.'); return g; }
 
 // ---- Limitation des tentatives ----

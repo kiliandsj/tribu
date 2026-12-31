@@ -1,6 +1,6 @@
 // Réseau d'abord, copie locale en secours : pas de version périmée, et l'appli s'ouvre hors ligne.
-const CACHE = 'tribu-9';
-const SHELL = ['/', '/style.css', '/app.js', '/ui.js', '/scene.js', '/photo.js', '/play.js', '/vendor/chess.js', '/modules/chess.js', ...'kqrbnp'.split('').flatMap(p => [`/pieces/w${p}.svg`, `/pieces/b${p}.svg`]), '/shared/sudoku.js', '/shared/levels.js', '/modules/progress.js', '/modules/games.js', '/modules/sudoku.js', '/modules/birthdays.js', '/modules/tree.js', '/modules/admin.js', '/modules/account.js',
+const CACHE = 'tribu-10';
+const SHELL = ['/', '/style.css', '/app.js', '/ui.js', '/scene.js', '/photo.js', '/play.js', '/vendor/chess.js', '/modules/chess.js', ...'kqrbnp'.split('').flatMap(p => [`/pieces/w${p}.svg`, `/pieces/b${p}.svg`]), '/shared/sudoku.js', '/shared/levels.js', '/modules/progress.js', '/modules/word.js', '/modules/games.js', '/modules/sudoku.js', '/modules/birthdays.js', '/modules/tree.js', '/modules/admin.js', '/modules/account.js',
   '/icons/icon.svg', '/fonts/figtree-latin-wght-normal.woff2', '/fonts/bricolage-grotesque-latin-wght-normal.woff2'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); });
 self.addEventListener('activate', e => e.waitUntil((async () => { for (const k of await caches.keys()) if (k !== CACHE) await caches.delete(k); await clients.claim(); })()));

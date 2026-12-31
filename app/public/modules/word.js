@@ -1,0 +1,60 @@
+import { h, api, icon, ibtn, act, clock, toast, plural, confirmSheet } from '../ui.js';
+import { fullscreen } from '../play.js';
+import { gainCard, gameLevel } from './progress.js';
+import { shopArt } from '../scene.js';
+import { LENGTHS, TRIES, HINTS, plain } from '../shared/word.js';
+
+const SELF = { name: 'Mot caché', titles: ['Lettre', 'Syllabe', 'Mot', 'Phrase', 'Page', 'Roman'] };
+const SAYS = { 2: 'bien placée', 1: 'mal placée', 0: 'absente' }, ROWS = ['azertyuiop', 'qsdfghjklm', 'wxcvbn'];
+const pattern = rows => h('span.pat', { 'aria-hidden': 'true' }, rows.map(r => h('span', [...r].map(m => h('i', { class: 'p' + m })))));
+const ranks = list => h('ol.ranks', list.map((r, i) => h('li', { class: r.me ? 'me' : '' }, h('b', r.solved ? i + 1 : '–'), h('span.grow', r.me ? 'Toi' : r.name, h('small', r.solved ? [plural(r.tries, 'essai'), r.hints && plural(r.hints, 'indice'), clock(r.seconds)].filter(Boolean).join(', ') : 'Pas trouvé')), r.rows?.length > 0 && pattern(r.rows))));
+
+async function play(host, ctx, slot) {
+  const fs = fullscreen(ctx), time = h('span.time', '00:00'), help = h('p.help', { role: 'status' }), grid = h('div.wgrid', { role: 'group', 'aria-label': 'Tes essais' }), side = h('div.side'), post = (a, d = {}) => api('POST', `/word/${slot}/${a}`, { key: g?.key, ...d });
+  let g, cur = '', busy = false, dead = false, t0 = 0; const keys = {}, quit = () => ctx.go('mots'), title = h('b', slot === 'jour' ? 'Mot du jour' : 'Mot caché');
+  const key = c => keys[c] = h('button.wk', { onclick: () => type(c), 'aria-label': c.toUpperCase() }, c.toUpperCase());
+  const hintB = h('button.btn', { onclick: act(async () => { apply(await post('hint')); help.textContent = 'Une lettre est placée en gris dans ta ligne. Tape le mot entier.'; }) }), give = h('button.btn', { onclick: () => confirmSheet('Voir la réponse ?', slot === 'jour' ? 'La partie sera perdue, et tu devras attendre demain pour un nouveau mot du jour.' : 'La partie sera perdue.', 'Voir la réponse', async () => apply(await post('giveup'), 1)) }, 'Voir la réponse');
+  const pad = h('div.wpad', h('div.row', hintB, give), h('div.wkeys', h('div', [...ROWS[0]].map(key)), h('div', [...ROWS[1]].map(key)), h('div', h('button.wk.big', { onclick: () => back(), 'aria-label': 'Effacer' }, icon('erase')), [...ROWS[2]].map(key), h('button.wk.big.ok', { onclick: () => enter(), 'aria-label': 'Valider' }, icon('check')))));
+  const say = t => { help.textContent = t; const r = grid.children[g.rows.length]; r?.classList.remove('shake'); void r?.offsetWidth; r?.classList.add('shake'); };
+  function draw(flip = -1) {
+    grid.style.setProperty('--n', g.len); grid.replaceChildren(...Array.from({ length: TRIES }, (_, r) => { const row = g.rows[r], now = !g.done && r === g.rows.length; return h('div.wrow', { class: (now ? 'now' : '') + (r === flip ? ' flip' : '') }, Array.from({ length: g.len }, (_, i) => { const c = row ? row.w[i] : now ? cur[i] : '', ghost = now && !c && g.hints[i]; return h('div.wc', { class: row ? 'm' + row.m[i] : ghost ? 'ghost' : c ? 'on' : now && i === cur.length ? 'at' : '', css: { '--d': i * 130 + 'ms' }, 'aria-label': row ? `${c.toUpperCase()}, ${SAYS[row.m[i]]}` : null }, h('span', (c || ghost || '').toUpperCase())); })); }));
+    const best = {}; for (const { w, m } of g.rows) [...w].forEach((c, i) => { best[c] = Math.max(best[c] ?? 0, +m[i]); }); const paint = () => { for (const c in keys) keys[c].className = 'wk' + (c in best ? ' m' + best[c] : ''); }; if (flip >= 0) setTimeout(paint, g.len * 130 + 200); else paint();
+    const left = HINTS - Object.keys(g.hints).length; hintB.replaceChildren(icon('bulb'), left ? `Indice (${left})` : 'Plus d’indice'); hintB.disabled = !left;
+  }
+  function type(c) { if (busy || g.done || cur.length >= g.len) return; cur += c; help.textContent = ''; draw(); }
+  function back() { if (busy || g.done) return; cur = cur.slice(0, -1); help.textContent = ''; draw(); }
+  async function enter() {
+    if (busy || g.done) return; if (cur.length < g.len) { say(`Il faut ${g.len} lettres.`); return; } busy = true;
+    try { const r = await post('guess', { word: cur }); if (dead) return; if (r.refused) { say(r.refused + ', cet essai ne compte pas.'); return; } cur = ''; apply(r, 0, true); } catch (e) { toast(e.message, { bad: true }); } finally { busy = false; }
+  }
+  function apply(n, quick, flip) { g = n; draw(flip ? g.rows.length - 1 : -1); if (g.done) setTimeout(() => !dead && over(), quick || !flip ? 0 : g.len * 130 + 500); }
+  function over() {
+    const d = g.done; time.textContent = clock(d.seconds);
+    side.replaceChildren(h('div.say', { class: d.solved ? 'ok' : '', role: 'status' }, h('b', d.solved ? d.tries === 1 ? 'Du premier coup !' : `Trouvé en ${d.tries} essais` : 'Le mot était'), h('span.answer', g.word), h('a.src', { href: 'https://fr.wiktionary.org/wiki/' + encodeURIComponent(g.word), target: '_blank', rel: 'noopener' }, 'Voir la définition')),
+      h('div.cbtns', gainCard(SELF, g.gain) || '', h('div.row', h('button.btn', { onclick: quit }, 'Retour'), h('button.btn.main', { onclick: act(async () => { if (slot === 'jour') { await api('POST', '/word/new', { len: ctx.store.get('word') || 0 }); ctx.go('mots/libre'); } else start(await api('POST', '/word/new', { len: ctx.store.get('word') || 0 })); }) }, slot === 'jour' ? 'Continuer à jouer' : 'Mot suivant')), g.board?.length > 0 && [h('h3', 'Classement du jour'), ranks(g.board)]));
+  }
+  function start(n) { cur = ''; help.textContent = ''; t0 = Date.now() - n.elapsed; side.replaceChildren(help, pad); apply(n); }
+  const onkey = e => { if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog')) return; if (e.key === 'Enter') { if (e.target.closest?.('button,a') && !e.target.classList.contains('wk')) return; e.preventDefault(); enter(); } else if (e.key === 'Backspace') back(); else { const c = plain(e.key); if (/^[a-z]$/.test(c)) type(c); } };
+  const tick = setInterval(() => { if (g && !g.done) time.textContent = clock((Date.now() - t0) / 1000); }, 500), stop = () => { dead = true; clearInterval(tick); document.removeEventListener('keydown', onkey); fs.off(); };
+  try { const n = await post('open'); host.append(h('main.game.wordgame', h('header.gamebar', ibtn('back', 'Retour au mot caché', quit), h('div.gt', title), time, ...fs.button), h('div.stage', grid), side)); start(n); document.addEventListener('keydown', onkey); } catch (e) { stop(); document.body.classList.remove('immersive', 'day', 'dark'); if (e.status === 404) { ctx.go('mots'); return; } throw e; }
+  return stop;
+}
+
+async function lobby(host, ctx) {
+  const d = await api('GET', '/word'), t = d.daily, top = Math.max(1, ...d.spread), box = h('div.chips.wrap'); let len = ctx.store.get('word') || 0;
+  const chips = () => box.replaceChildren(...[0, ...LENGTHS].map(n => h('button.chip', { 'aria-pressed': String(n === len), onclick: () => { len = n; ctx.store.set('word', n); chips(); } }, n ? `${n} lettres` : 'Au hasard'))); chips();
+  const fresh = async () => { await api('POST', '/word/new', { len }); ctx.go('mots/libre'); };
+  host.append(ctx.page('Mot caché', { back: ctx.gamesOnly() ? '' : 'jeux' }, gameLevel(SELF, d.xp, true),
+    h('a.today2', { href: '#/mots/jour' }, h('span.qtile', t?.solved ? icon('check') : '?'), h('span.grow', h('small', new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })), h('b', 'Mot du jour'), h('span', t ? t.solved ? `Trouvé en ${plural(t.tries, 'essai')}` : 'Pas trouvé, à demain' : `${d.len} lettres, le même pour tous`)), h('span.btn.inv', t ? 'Revoir' : d.started ? 'Continuer' : 'Jouer')),
+    d.board.length > 0 && [h('h2.sec', 'Classement du jour'), ranks(d.board)],
+    h('h2.sec', 'À volonté'), h('section.card', d.free && h('button.btn.wide', { onclick: () => ctx.go('mots/libre') }, `Reprendre le mot de ${d.free.len} lettres, ${plural(d.free.tries, 'essai')}`), box, h('button.btn.main.wide', { onclick: act(async () => d.free ? confirmSheet('Commencer un nouveau mot ?', 'Ton mot en cours sera abandonné.', 'Nouveau mot', fresh) : fresh()) }, icon('play'), d.free ? 'Nouveau mot' : 'Jouer')),
+    h('h2.sec', 'Comment jouer'), h('section.card.legend', h('p', `Trouve le mot en ${TRIES} essais. Les accents ne comptent pas.`), [['m2', 'E', 'Bien placée'], ['m1', 'T', 'Dans le mot, mais ailleurs'], ['m0', 'S', 'Absente du mot']].map(([c, l, x]) => h('div.row', h('div.wc', { class: c }, h('span', l)), x))),
+    d.played > 0 && [h('h2.sec', 'Tes résultats'), h('div.figures.three', [[d.found, d.found > 1 ? 'mots trouvés' : 'mot trouvé'], [Math.round(d.found / d.played * 100) + ' %', 'de réussite'], [d.days, d.days > 1 ? 'jours de suite' : 'jour de suite']].map(([n, l]) => h('div', h('b', n), h('small', l)))),
+      h('section.card.spread', { 'aria-label': 'Nombre de mots trouvés par nombre d’essais' }, d.spread.map((n, i) => h('div', h('span', plural(i + 1, 'essai')), h('i', { css: { width: n / top * 100 + '%' } }), h('b', n))))],
+    h('p.muted', 'Mots tirés de Lexique 3, base ouverte du français.')));
+}
+export default {
+  ...SELF, id: 'word', path: 'mots', icon: 'note', color: 'teal',
+  render: (host, [a], ctx) => a === 'jour' || a === 'libre' ? play(host, ctx, a) : lobby(host, ctx),
+  place(d) { const t = d?.daily; return { art: shopArt(!!t?.solved), state: t ? null : 'daily', text: t ? t.solved ? `Mot du jour trouvé en ${plural(t.tries, 'essai')}` : 'Mots à volonté' : `le mot du jour a ${d?.len || 5} lettres`, more: d?.days > 1 ? `${d.days} jours de suite` : null, action: t ? d.free ? ['Reprendre', 'mots/libre'] : ['Jouer', 'mots'] : [d?.started ? 'Continuer' : 'Trouver', 'mots/jour'] }; },
+};

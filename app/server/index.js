@@ -8,6 +8,7 @@ import './accounts.js';
 // ---- Modules actifs : ajouter une ligne ici pour un nouveau service ----
 import './modules/sudoku.js';
 import './modules/chess.js';
+import './modules/word.js';
 import './modules/people.js';
 import { catchUp } from './progress.js';
 
