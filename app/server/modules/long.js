@@ -87,6 +87,7 @@ L('POST', '/api/long/serie', ({ user, body }) => {
   const s = get(`SELECT * FROM long_games WHERE user_id=? AND kind='serie' AND ended IS NULL ORDER BY id DESC LIMIT 1`, user.id); if (s && !body.fresh) return view(s, user);
   run(`DELETE FROM long_games WHERE user_id=? AND kind='serie' AND ended IS NULL`, user.id); return view(begin(user, 'serie', Array.from({ length: ROUNDS }, () => draw())), user);
 });
+L('DELETE', '/api/long/serie', ({ user }) => { run(`DELETE FROM long_games WHERE user_id=? AND kind='serie' AND ended IS NULL`, user.id); return { ok: true }; });
 L('POST', '/api/long/solo/:id/:action', ({ user, p, body }) => {
   const g = mineGame(p.id, user); if (g.ended || body.round !== g.round) return view(g, user);
   const words = JSON.parse(g.words), draws = JSON.parse(g.draws), live = g.until && Date.now() <= g.until + LATE;
