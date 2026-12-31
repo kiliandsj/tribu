@@ -1,0 +1,52 @@
+// Le paysage de l'accueil : ciel selon l'heure et la saison, une colline par service.
+import { h } from './ui.js';
+export const svg = (s, cls = '') => { const t = document.createElement('template'); t.innerHTML = s; const e = t.content.firstElementChild; if (cls) e.classList.add(...cls.split(' ')); return e; };
+export const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+
+export function moment(now = new Date()) {
+  const day = Math.floor((now - new Date(now.getFullYear(), 0, 0)) / 864e5), summer = now.getTimezoneOffset() < new Date(now.getFullYear(), 0, 1).getTimezoneOffset();
+  const half = 6 + 2 * Math.cos((day - 172) / 365 * 2 * Math.PI), noon = summer ? 14.1 : 13.1, rise = noon - half, set = noon + half, t = now.getHours() + now.getMinutes() / 60;
+  const phase = t < rise - .7 || t > set + .8 ? 'night' : t < rise + 1 ? 'dawn' : t > set - 1 ? 'dusk' : 'day', m = now.getMonth(), d = now.getDate();
+  const season = m === 11 || m < 2 ? 'winter' : m < 5 ? 'spring' : m < 8 ? 'summer' : 'autumn';
+  // Course de l'astre : 0 = lever, 1 = coucher (soleil le jour, lune la nuit).
+  const night = 24 - 2 * half, run = phase === 'night' || t < rise || t > set ? ((t - set + 24) % 24) / night : (t - rise) / (2 * half);
+  return { phase, season, run: Math.min(1, Math.max(0, run)), party: (m === 11 && d === 31 && t > 17) || (m === 0 && d === 1), newYear: m === 0 && d === 1, hour: t };
+}
+const rnd = seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+export function sky(at) {
+  const r = rnd(77), sun = at.phase !== 'night';
+  const stars = Array.from({ length: 46 }, () => `<circle class="star" cx="${(r() * 400).toFixed(1)}" cy="${(r() * 190).toFixed(1)}" r="${(.5 + r() * 1.1).toFixed(2)}"/>`).join('');
+  const orb = h('div.orb', { css: { left: 34 + at.run * 52 + '%', '--h': 1 - Math.sin(at.run * Math.PI) } }, svg(`<svg viewBox="-50 -50 100 100"><circle class="halo" r="48"/>${sun ? '<circle class="sun" r="27"/>' : '<path class="moon" d="M8 -25a26 26 0 1 0 17 33a21 21 0 0 1 -17 -33z"/>'}</svg>`));
+  const cloud = (cx, cy, s, c) => `<g class="cloud ${c}"><path transform="translate(${cx} ${cy}) scale(${s})" d="M0 20a13 13 0 0 1 9-24a20 20 0 0 1 37-5a15 15 0 0 1 24 10a10 10 0 0 1-1 19z"/></g>`;
+  const burst = (cx, cy, n, R, c) => `<g class="burst ${c}">${Array.from({ length: n }, (_, i) => { const a = i / n * 2 * Math.PI; return `<path d="M${(cx + Math.cos(a) * R * .35).toFixed(1)} ${(cy + Math.sin(a) * R * .35).toFixed(1)}L${(cx + Math.cos(a) * R).toFixed(1)} ${(cy + Math.sin(a) * R).toFixed(1)}"/>`; }).join('')}</g>`;
+  return h('div.skybox', { 'aria-hidden': 'true' }, svg(`<svg class="skyart" viewBox="0 0 400 230" preserveAspectRatio="xMidYMin slice" aria-hidden="true">${stars}${cloud(38, 64, .9, 'c1')}${cloud(270, 96, .7, 'c2')}${cloud(150, 30, .55, 'c3')}</svg>`), orb, at.party && svg(`<svg class="fire" viewBox="0 0 300 160">${burst(60, 92, 12, 30, 'b1')}${burst(236, 60, 14, 38, 'b2')}${burst(150, 40, 10, 22, 'b3')}</svg>`));
+}
+export const snow = () => h('div.snow', { 'aria-hidden': 'true' }, Array.from({ length: 22 }, (_, i) => h('i', { css: { left: (i * 37) % 100 + '%', '--t': 9 + (i * 7) % 9 + 's', '--w': -((i * 5) % 16) + 's', '--z': 3 + i % 4 + 'px' } })));
+const CRESTS = ['M0 60V34C60 6 130 4 200 22S330 54 400 24V60Z', 'M0 60V20C70 44 130 52 210 30S340 2 400 30V60Z', 'M0 60V38C50 14 120 10 190 30S320 50 400 14V60Z'];
+export const crest = i => svg(`<svg class="crest" viewBox="0 0 400 60" preserveAspectRatio="none" aria-hidden="true"><path d="${CRESTS[i % 3]}"/></svg>`);
+
+// ---- Illustrations des lieux ----
+export function treeArt(faces, season) {
+  const blobs = [[66, 96, 44], [174, 92, 46], [120, 62, 54], [120, 112, 46], [40, 124, 28], [204, 120, 28]], snowy = season === 'winter';
+  const spots = [[104, 38, 17], [150, 58, 16], [64, 84, 17], [184, 92, 17], [122, 88, 17], [88, 124, 15], [156, 126, 15]];
+  const f = (faces || []).map((p, i) => { const [x, y, r] = spots[i]; return `<g class="medal"><circle class="ring" cx="${x}" cy="${y}" r="${r + 2.5}"/>${p.photo ? `<clipPath id="md${i}"><circle cx="${x}" cy="${y}" r="${r}"/></clipPath><image href="/api/people/${p.id}/photo/${p.photo}" x="${x - r}" y="${y - r}" width="${2 * r}" height="${2 * r}" clip-path="url(#md${i})"/>` : `<circle class="tone${p.id % 6}" cx="${x}" cy="${y}" r="${r}"/><text x="${x}" y="${y + 5}">${esc([...p.first][0].toUpperCase())}</text>`}</g>`; }).join('');
+  return svg(`<svg class="art tree-art s-${season}" viewBox="0 0 240 240" aria-hidden="true">${snowy ? blobs.map(([x, y, r]) => `<circle class="snowcap" cx="${x}" cy="${y - 6}" r="${r}"/>`).join('') : ''}
+  ${blobs.map(([x, y, r], i) => `<circle class="leaf${i % 3}" cx="${x}" cy="${y}" r="${r}"/>`).join('')}
+  <path class="trunk" d="M100 240C110 205 112 182 107 158C92 150 74 142 60 126L67 119C82 131 98 136 109 138C112 122 112 108 109 92L121 90C122 106 123 118 126 134C140 130 156 120 168 106L175 113C163 132 145 146 132 158C130 184 134 208 146 240Z"/>${f}</svg>`);
+}
+export function cakeArt(days, today) {
+  const flags = Array.from({ length: 9 }, (_, i) => { const t = (i + .5) / 9, x = 18 + 204 * t, y = 34 + 4 * 44 * t * (1 - t); return `<path class="flag${i % 4}" d="M${x - 9} ${y - 1}L${x + 9} ${y - 1}L${x} ${y + 19}Z"/>`; }).join('');
+  const candle = (x, i) => `<rect class="candle${i % 2}" x="${x - 3}" y="78" width="6" height="22" rx="2"/><path class="flame" d="M${x} 62c6 7 5 14 0 14s-6-7 0-14z"/>`;
+  return svg(`<svg class="art cake-art" viewBox="0 0 240 240" aria-hidden="true"><path class="pole" d="M18 240V30M222 240V30"/><path class="rope" d="M18 34Q120 122 222 34"/>${flags}
+  <path class="cloth" d="M36 186H204L212 236H28Z"/><path class="cloth2" d="M36 186H204L206 200Q195 210 184 200T162 200T140 200T118 200T96 200T74 200T52 200T34 200Z"/>
+  <ellipse class="plate" cx="120" cy="184" rx="66" ry="7"/><rect class="cake1" x="68" y="128" width="104" height="56" rx="9"/><path class="icing" d="M68 146V137a9 9 0 0 1 9-9H163a9 9 0 0 1 9 9V146q-9 12-17.300 0q-8.700 12-17.300 0q-8.700 12-17.400 0q-8.700 12-17.300 0q-8.700 12-17.400 0q-8.700 12-17.300 0z"/><rect class="cake2" x="88" y="100" width="64" height="28" rx="8"/>
+  ${[102, 120, 138].map(candle).join('')}<text class="cakenum" x="120" y="180">${days === null ? '?' : today ? '★' : days}</text></svg>`);
+}
+export function towerArt(progress, flag) {
+  const lit = Math.round((progress || 0) * 9), order = [4, 0, 8, 2, 6, 1, 7, 3, 5], digits = [5, 3, 7, 6, 1, 9, 8, 4, 2];
+  const w = digits.map((d, i) => { const x = 74 + (i % 3) * 33, y = 96 + Math.floor(i / 3) * 33, on = order.indexOf(i) < lit; return `<rect class="win${on ? ' lit' : ''}" x="${x}" y="${y}" width="26" height="26" rx="5"/><text class="${on ? 'lit' : ''}" x="${x + 13}" y="${y + 19}">${d}</text>`; }).join('');
+  return svg(`<svg class="art tower-art" viewBox="0 0 240 240" aria-hidden="true">${flag ? '<g class="banner"><path class="mast" d="M120 34V4"/><path class="flagb" d="M120 5q12-6 22 0t22 0v17q-12 6-22 0t-22 0z"/></g>' : ''}<path class="wall2" d="M186 132h26a6 6 0 0 1 6 6V240H186Z"/><path class="roof2" d="M182 134L202 108L224 134Z"/><rect class="win lit" x="196" y="152" width="13" height="18" rx="4"/>
+  <path class="wall" d="M60 84H186V240H60Z"/><path class="roof" d="M46 88L72 40Q75 34 82 34H164Q171 34 174 40L200 88Z"/><path class="tiles" d="M64 62H182M56 76H190M88 34L78 62M122 34V62M158 34L168 62M98 62L94 88M148 62L152 88"/>${w}<path class="door" d="M108 240V215a15 15 0 0 1 30 0V240Z"/><circle class="knob" cx="131" cy="226" r="2"/></svg>`);
+}
+// Petites tours des niveaux de sudoku : une de plus en plus haute.
+export const levelArt = n => svg(`<svg class="lvl" viewBox="0 0 64 96" aria-hidden="true"><path class="roof" d="M8 ${80 - n * 16}L32 ${62 - n * 16}L56 ${80 - n * 16}Z"/><path class="wall" d="M13 ${80 - n * 16}H51V96H13Z"/>${Array.from({ length: n }, (_, i) => `<rect class="win lit" x="20" y="${84 - (i + 1) * 16 + 3}" width="9" height="9" rx="2"/><rect class="win lit" x="35" y="${84 - (i + 1) * 16 + 3}" width="9" height="9" rx="2"/>`).join('')}<path class="door" d="M28 96V89a4 4 0 0 1 8 0V96Z"/></svg>`);

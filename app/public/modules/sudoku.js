@@ -1,13 +1,13 @@
 import { h, api, icon, ibtn, act, sheet, confirmSheet, clock, toast, oops, select, field, form, plural, check } from '../ui.js';
+import { towerArt, levelArt } from '../scene.js';
 import { LEVELS, PEERS, UNITS, ROW, COL, BOX, hint } from '../shared/sudoku.js';
 const level = id => LEVELS.find(l => l.id === id)?.name || id;
 const mini = (puzzle, grid) => h('span.mini', { 'aria-hidden': 'true' }, [...(grid || puzzle)].map((c, i) => h('i', { class: puzzle[i] !== '0' ? 'g' : '' }, c === '0' ? '' : c)));
-const DEMO = '530070000600195000098000060800060003400803001700020006060000280000419005000080079';
 
 // ---- Grille et pavé, communs au solo et à la battle ----
 function board({ puzzle, onDigit, tools }) {
   const s = { grid: [...puzzle], notes: new Array(81).fill(0), wrong: new Set(), sel: puzzle.indexOf('0'), pen: false, locked: false };
-  const cells = [...puzzle].map((_, i) => h('button.cell', { role: 'gridcell', tabindex: -1, onclick: () => { s.sel = i; draw(); } }));
+  const cells = [...puzzle].map((_, i) => h('button.cell', { role: 'gridcell', tabindex: -1, css: { 'grid-area': `${ROW[i] + 1 + Math.floor(ROW[i] / 3)} / ${COL[i] + 1 + Math.floor(COL[i] / 3)}` }, onclick: () => { s.sel = i; draw(); } }));
   const el = h('div.board', { role: 'grid', 'aria-label': 'Grille de sudoku', tabindex: 0 }, cells);
   const keys = Array.from({ length: 9 }, (_, d) => h('button.key', { onclick: () => press(d + 1) }, h('b', d + 1), h('small')));
   const penBtn = h('button.tool', { 'aria-pressed': 'false', onclick: () => setPen(!s.pen) }, icon('pencil'), h('span', 'Notes'));
@@ -177,7 +177,7 @@ async function lobby(host, ctx) {
     host.replaceChildren(ctx.page('Sudoku', {},
       d.battles.map(b => h('button.item.call', { onclick: () => ctx.go('sudoku/battle/' + b.id) }, h('span.grow', h('b', b.state === 'active' ? `Battle en cours contre ${b.opponent.name}` : b.incoming ? `${b.opponent.name} te défie` : `Défi envoyé à ${b.opponent.name}`), h('small', level(b.level))), h('span', b.incoming && b.state === 'pending' ? 'Répondre' : 'Ouvrir'))),
       d.solo && h('a.resume', { href: '#/sudoku/partie' }, mini(d.solo.puzzle, d.solo.grid), h('span', h('b', 'Reprendre'), h('span', `${level(d.solo.level)}, ${clock(d.solo.seconds)}`))),
-      h('h2.sec', 'Nouvelle grille'), h('div.levels', LEVELS.map((l, i) => { const s = d.stats.find(x => x.level === l.id); return h('button.level', { onclick: start(l.id) }, h('span.dots', { 'aria-hidden': 'true' }, [0, 1, 2, 3].map(k => h('i', { class: k <= i ? 'on' : '' }))), h('b', l.name), h('small', l.desc), h('small.best', s ? `Record ${clock(s.best)}, ${plural(s.played, 'grille')}` : 'Pas encore jouée')); })),
+      h('h2.sec', 'Nouvelle grille'), h('div.levels', LEVELS.map((l, i) => { const s = d.stats.find(x => x.level === l.id); return h('button.level', { onclick: start(l.id) }, levelArt(i + 1), h('span', h('b', l.name), h('small', l.desc), h('small.best', s ? `Record ${clock(s.best)}, ${plural(s.played, 'grille')}` : 'Pas encore jouée'))); })),
       h('h2.sec', 'Battle', h('small', `${plural(d.score.won, 'victoire')}, ${plural(d.score.lost, 'défaite')}`)),
       d.opponents.length ? h('div.list', d.opponents.map(o => h('button.item', { onclick: () => challenge(o) }, h('span.av', { class: o.online ? 'on' : '' }, o.name[0].toUpperCase()), h('span.grow', h('b', o.name), h('small', `${o.online ? 'En ligne. ' : ''}${o.won + o.lost ? `Toi ${o.won}, ${o.name} ${o.lost}` : 'Aucune battle ensemble'}`)), h('span.go2', 'Défier')))) : h('p.muted', 'Personne à défier pour l’instant : il faut partager un groupe avec un autre joueur.')));
   }
@@ -186,9 +186,10 @@ async function lobby(host, ctx) {
 export default {
   id: 'sudoku', path: 'sudoku', name: 'Sudoku', icon: 'grid', color: 'blue',
   render: (host, [a, id], ctx) => a === 'partie' ? solo(host, ctx) : a === 'battle' ? battle(host, id, ctx) : lobby(host, ctx),
-  tile(d, ctx) {
-    const s = d?.solo, b = d?.battles?.[0];
-    return h('div.tile.hero', h('a.cover', { href: s ? '#/sudoku/partie' : '#/sudoku', 'aria-label': s ? 'Reprendre la grille de sudoku' : 'Ouvrir le sudoku' }), h('div', h('h2', 'Sudoku'), h('p', s ? `Niveau ${level(s.level).toLowerCase()}, ${clock(s.seconds)}` : 'Quatre niveaux, en solo ou en battle'),
-      h('div.row', b ? h('a.btn.inv', { href: '#/sudoku/battle/' + b.id }, b.state === 'active' ? 'Rejoindre la battle' : b.incoming ? `Défi de ${b.opponent.name}` : 'Défi envoyé') : s && h('a.btn.inv', { href: '#/sudoku/partie' }, 'Reprendre'), h('a.btn.ghost', { href: '#/sudoku' }, s || b ? 'Tous les modes' : 'Jouer'))), s ? mini(s.puzzle, s.grid) : mini(DEMO));
+  place(d) {
+    const s = d?.solo, b = d?.battles?.[0], left = s && s.puzzle.split('0').length - 1;
+    return { art: towerArt(s ? (left - (s.grid.split('0').length - 1)) / left : 0, !!b), href: s ? 'sudoku/partie' : 'sudoku',
+      text: b ? (b.state === 'active' ? `Battle en cours contre ${b.opponent.name}` : b.incoming ? `${b.opponent.name} te défie` : `Défi envoyé à ${b.opponent.name}`) : s ? `Grille ${{ facile: 'facile', moyen: 'moyenne', difficile: 'difficile', expert: 'expert' }[s.level]}, ${clock(s.seconds)}` : 'Solo ou battle à deux',
+      action: b ? [b.state === 'active' ? 'Rejoindre' : b.incoming ? 'Répondre' : 'Voir le défi', 'sudoku/battle/' + b.id] : s ? ['Reprendre', 'sudoku/partie'] : ['Jouer', 'sudoku'] };
   },
 };

@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { join, extname, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { routes, userFrom, userModules, subscribe, Oops, need } from './core.js';
+import { routes, userFrom, userModules, subscribe, Oops, Raw, need } from './core.js';
 import { backup } from './db.js';
 import './accounts.js';
 // ---- Modules actifs : ajouter une ligne ici pour un nouveau service ----
@@ -12,14 +12,14 @@ import './modules/people.js';
 const PUBLIC = fileURLToPath(new URL('../public/', import.meta.url));
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
 const HEADERS = {
-  'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
   'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Strict-Transport-Security': 'max-age=31536000', 'X-Robots-Tag': 'noindex, nofollow',
 };
 const APP = process.env.APP_NAME || 'Tribu';
 
-async function readBody(req) {
+async function readBody(req, max = 65536) {
   let size = 0; const parts = [];
-  for await (const c of req) { size += c.length; need(size <= 65536, 413, 'Requête trop volumineuse.'); parts.push(c); }
+  for await (const c of req) { size += c.length; need(size <= max, 413, 'Requête trop volumineuse.'); parts.push(c); }
   if (!size) return {};
   try { const v = JSON.parse(Buffer.concat(parts)); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { throw new Oops(400, 'Requête invalide.'); }
 }
@@ -35,7 +35,8 @@ async function api(req, res, path) {
     const p = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])]));
     // Le conteneur n'est joignable que par Tailscale, qui renseigne la dernière adresse de cet en-tête.
     const ip = (req.headers['x-forwarded-for'] || '').split(',').at(-1).trim() || req.socket.remoteAddress;
-    const out = await r.fn({ user, p, ip, res, body: req.method === 'GET' ? {} : await readBody(req) });
+    const out = await r.fn({ user, p, ip, res, body: req.method === 'GET' ? {} : await readBody(req, r.max) });
+    if (out instanceof Raw) { res.writeHead(200, { 'Content-Type': out.type, 'Cache-Control': 'private, max-age=31536000, immutable' }); return res.end(out.data); }
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); return res.end(JSON.stringify(out));
   }
   throw new Oops(404, 'Introuvable.');

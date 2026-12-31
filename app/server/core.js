@@ -10,6 +10,8 @@ export const str = (v, max, label, required) => {
   need(!required || v, 400, `${label} : champ requis.`);
   return v;
 };
+// Réponse binaire (images) au lieu de JSON.
+export class Raw { constructor(type, data) { this.type = type; this.data = data; } }
 export const id = v => { const n = Number(v); need(Number.isInteger(n) && n > 0, 400, 'Identifiant invalide.'); return n; };
 
 // ---- Modules : chaque service s'enregistre ici ----

@@ -34,10 +34,13 @@ test('anniversaires par groupe', async () => {
 });
 test('arbre : liens, cycles, notes, date partagée', async () => {
   const add = (c, b) => c.ok('POST', `/tree/${fam}/persons`, b).then(r => r.id), j = (await A.ok('GET', '/birthdays'))[0].id;
-  const m = await add(A, { first: 'Moi', birth: { y: 1998, m: 5, d: 4 } }); await A.no(409, 'POST', `/tree/${fam}/persons`, { first: 'S', relation: { type: 'sibling', to: m } });
+  const m = await add(A, { first: 'Moi', birth: { y: 1998, m: 5, d: 4 } }); 
   await add(A, { existing: j, relation: { type: 'parent', to: m } }); const pa = await add(B, { first: 'Papa', relation: { type: 'parent', to: m } }); await A.no(409, 'POST', `/tree/${fam}/persons`, { first: 'Trois', relation: { type: 'parent', to: m } });
   const s = await add(A, { first: 'Soeur', relation: { type: 'sibling', to: m } }); await A.no(409, 'POST', `/tree/${fam}/persons`, { existing: m, relation: { type: 'parent', to: pa } });
-  const t = await A.ok('GET', `/tree/${fam}`); assert.equal(t.persons.length, 4); assert.equal(t.parents.filter(x => x.child === s).length, 2); assert.equal(t.couples.length, 1); assert.equal((await A.ok('GET', '/birthdays')).length, 2);
+  const t = await A.ok('GET', `/tree/${fam}`); assert.equal(t.persons.length, 4);
+  const jpg = 'data:image/jpeg;base64,' + Buffer.from([0xff, 0xd8, 0xff, 1, 2]).toString('base64'); await A.no(400, 'PUT', `/people/${m}/photo`, { image: 'data:image/svg+xml;base64,AAAA' }); const v = (await A.ok('PUT', `/people/${m}/photo`, { image: jpg })).photo;
+  assert.equal((await fetch(`${U}/api/people/${m}/photo/${v}`, { headers: { Cookie: B.c } })).headers.get('content-type'), 'image/jpeg'); assert.equal((await fetch(`${U}/api/people/${m}/photo/${v}`, { headers: { Cookie: D.c } })).status, 403);
+  const seul = await add(A, { first: 'Seul' }), frere = await add(A, { first: 'Frere', relation: { type: 'sibling', to: seul } }), t2 = await A.ok('GET', `/tree/${fam}`); assert.ok(t2.persons.some(x => x.first === 'Parent inconnu')); assert.equal(t2.parents.filter(x => [seul, frere].includes(x.child)).length, 2); assert.equal(t.parents.filter(x => x.child === s).length, 2); assert.equal(t.couples.length, 1); assert.equal((await A.ok('GET', '/birthdays')).length, 2);
   await B.ok('POST', `/tree/persons/${m}/notes`, { text: 'Né à Nantes' }); const n = (await A.ok('GET', `/tree/persons/${m}/notes`))[0]; assert.equal(n.name, 'Bob'); await A.no(403, 'PUT', '/tree/notes/' + n.id, { text: 'x' });
   await A.no(409, 'DELETE', '/birthdays/' + m); await A.ok('POST', '/tree/unlink', { type: 'parent', a: m, b: pa }); await A.ok('DELETE', '/tree/persons/' + pa); assert.equal((await A.ok('GET', `/tree/${fam}`)).couples.length, 0);
 });

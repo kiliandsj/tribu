@@ -1,6 +1,6 @@
 // Anniversaires et arbre partagent les mêmes fiches : une date saisie d'un côté apparaît de l'autre.
 import { all, get, run, tx } from '../db.js';
-import { need, str, id, defineModule, inGroup, userGroups, sendGroup } from '../core.js';
+import { need, str, id, route, Raw, defineModule, inGroup, userGroups, userModules, sendGroup } from '../core.js';
 
 const today = () => { const [y, m, d] = new Date().toLocaleDateString('sv-SE', { timeZone: process.env.TZ || 'Europe/Paris' }).split('-').map(Number); return { y, m, d }; };
 const leap = y => y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);
@@ -24,9 +24,20 @@ const changed = (gid, u) => sendGroup(gid, 'people', { group: gid }, u.id);
 const mine = u => userGroups(u).map(g => g.id);
 const listIn = ids => ids.length ? ids.join(',') : '0';
 
+// ---------------- Photos ----------------
+const PHOTO = '(SELECT v FROM photos f WHERE f.person_id=p.id) AS photo';
+const allowed = u => need(userModules(u).some(m => m === 'birthdays' || m === 'tree'), 403, 'Tu n’as pas accès à ce service.');
+route('GET', '/api/people/:id/photo/:v', ({ user, p }) => { allowed(user); const x = person(user, p.id), f = get('SELECT data FROM photos WHERE person_id=?', x.id); need(f, 404, 'Pas de photo.'); return new Raw('image/jpeg', Buffer.from(f.data)); });
+route('PUT', '/api/people/:id/photo', ({ user, p, body }) => {
+  allowed(user); const x = editable(person(user, p.id)), m = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(body.image || ''); need(m, 400, 'Image invalide.');
+  const data = Buffer.from(m[1], 'base64'); need(data.length <= 300_000 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff, 400, 'Image invalide.');
+  run('INSERT OR REPLACE INTO photos VALUES(?,?,?)', x.id, data, Date.now()); changed(x.group_id, user); return { photo: get('SELECT v FROM photos WHERE person_id=?', x.id).v };
+}, { max: 450_000 });
+route('DELETE', '/api/people/:id/photo', ({ user, p }) => { allowed(user); const x = editable(person(user, p.id)); run('DELETE FROM photos WHERE person_id=?', x.id); changed(x.group_id, user); return { ok: true }; });
+
 // ---------------- Anniversaires ----------------
-const upcoming = u => all(`SELECT * FROM persons WHERE dead=0 AND bd IS NOT NULL AND bm IS NOT NULL AND group_id IN (${listIn(mine(u))})`)
-  .map(p => ({ id: p.id, first: p.first, last: p.last, d: p.bd, m: p.bm, y: p.by, group: p.group_id, tree: !!p.in_tree, mine: p.created_by === u.id, ...nextBirthday(p.bd, p.bm, p.by) }))
+const upcoming = u => all(`SELECT p.*, ${PHOTO} FROM persons p WHERE dead=0 AND bd IS NOT NULL AND bm IS NOT NULL AND group_id IN (${listIn(mine(u))})`)
+  .map(p => ({ id: p.id, first: p.first, last: p.last, d: p.bd, m: p.bm, y: p.by, group: p.group_id, photo: p.photo, tree: !!p.in_tree, mine: p.created_by === u.id, ...nextBirthday(p.bd, p.bm, p.by) }))
   .sort((a, b) => a.days - b.days || a.first.localeCompare(b.first, 'fr'));
 const B = defineModule({ id: 'birthdays', name: 'Anniversaires', home: u => upcoming(u).slice(0, 4) });
 B('GET', '/api/birthdays', ({ user }) => { const g = userGroups(user); return upcoming(user).map(b => ({ ...b, edit: b.mine || !!g.find(x => x.id === b.group).can_edit })); });
@@ -48,16 +59,16 @@ B('DELETE', '/api/birthdays/:id', ({ user, p }) => {
 // ---------------- Arbre généalogique ----------------
 const T = defineModule({ id: 'tree', name: 'Arbre généalogique', home: u => {
   const ids = listIn(mine(u));
-  return { persons: get(`SELECT count(*) n FROM persons WHERE in_tree=1 AND group_id IN (${ids})`).n, notes: get(`SELECT count(*) n FROM notes n JOIN persons p ON p.id=n.person_id WHERE p.in_tree=1 AND p.group_id IN (${ids})`).n };
+  return { faces: all(`SELECT p.id, p.first, ${PHOTO} FROM persons p WHERE in_tree=1 AND group_id IN (${ids}) ORDER BY photo IS NULL, id LIMIT 7`), persons: get(`SELECT count(*) n FROM persons WHERE in_tree=1 AND group_id IN (${ids})`).n, notes: get(`SELECT count(*) n FROM notes n JOIN persons p ON p.id=n.person_id WHERE p.in_tree=1 AND p.group_id IN (${ids})`).n };
 } });
-const view = (u, g) => p => ({ id: p.id, first: p.first, last: p.last, maiden: p.maiden, sex: p.sex, birth: { d: p.bd, m: p.bm, y: p.by }, place: p.place, job: p.job, dead: !!p.dead, death: { d: p.dd, m: p.dm, y: p.dy }, notes: p.notes, edit: !!(g.can_edit || p.created_by === u.id) });
+const view = (u, g) => p => ({ id: p.id, first: p.first, last: p.last, maiden: p.maiden, sex: p.sex, birth: { d: p.bd, m: p.bm, y: p.by }, photo: p.photo, place: p.place, job: p.job, dead: !!p.dead, death: { d: p.dd, m: p.dm, y: p.dy }, notes: p.notes, edit: !!(g.can_edit || p.created_by === u.id) });
 T('GET', '/api/tree/:group', ({ user, p }) => {
   const g = inGroup(user, id(p.group));
   return {
-    persons: all('SELECT p.*, (SELECT count(*) FROM notes n WHERE n.person_id=p.id) AS notes FROM persons p WHERE group_id=? AND in_tree=1 ORDER BY id', g.id).map(view(user, g)),
+    persons: all(`SELECT p.*, ${PHOTO}, (SELECT count(*) FROM notes n WHERE n.person_id=p.id) AS notes FROM persons p WHERE group_id=? AND in_tree=1 ORDER BY id`, g.id).map(view(user, g)),
     parents: all('SELECT l.child, l.parent FROM parents l JOIN persons p ON p.id=l.child WHERE p.group_id=?', g.id),
     couples: all('SELECT c.a, c.b, c.ended FROM couples c JOIN persons p ON p.id=c.a WHERE p.group_id=?', g.id),
-    others: all('SELECT id, first, last FROM persons WHERE group_id=? AND in_tree=0 ORDER BY first', g.id),
+    others: all(`SELECT p.id, first, last, ${PHOTO} FROM persons p WHERE group_id=? AND in_tree=0 ORDER BY first`, g.id),
   };
 });
 const fields = b => {
@@ -74,11 +85,16 @@ function addParent(child, parent) {
   run('INSERT INTO parents VALUES(?,?)', child, parent);
 }
 const addCouple = (a, b) => { need(a !== b, 400, 'Lien impossible.'); run('INSERT OR IGNORE INTO couples(a,b) VALUES(?,?)', Math.min(a, b), Math.max(a, b)); };
-function relate(type, to, x, co) {
+function relate(type, to, x, co, u, gid) {
   if (type === 'parent') { const before = parentsOf(to); addParent(to, x); if (before.length === 1 && before[0] !== x) addCouple(before[0], x); }
   else if (type === 'child') { addParent(x, to); if (co) addParent(x, co); }
   else if (type === 'partner') addCouple(to, x);
-  else if (type === 'sibling') { const ps = parentsOf(to); need(ps.length, 409, 'Ajoute d’abord un parent : les frères et sœurs sont reliés par lui.'); ps.forEach(q => addParent(x, q)); }
+  else if (type === 'sibling') { // Aucun parent connu : une fiche provisoire relie la fratrie, à compléter plus tard.
+    need(to !== x, 400, 'Lien impossible.'); let a = to, b = x; if (!parentsOf(a).length && parentsOf(b).length) [a, b] = [b, a];
+    let ps = parentsOf(a);
+    if (!ps.length) { ps = [Number(run("INSERT INTO persons(group_id,first,in_tree,created_by) VALUES(?,'Parent inconnu',1,?)", gid, u.id).lastInsertRowid)]; addParent(a, ps[0]); }
+    ps.forEach(q => addParent(b, q));
+   }
   else need(false, 400, 'Lien inconnu.');
 }
 const cols = 'first,last,maiden,sex,bd,bm,by,place,job,dead,dd,dm,dy';
@@ -88,7 +104,7 @@ T('POST', '/api/tree/:group/persons', ({ user, p, body }) => {
     let nid;
     if (body.existing) { nid = same(body.existing); run('UPDATE persons SET in_tree=1 WHERE id=?', nid); }
     else nid = Number(run(`INSERT INTO persons(${cols},group_id,in_tree,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?)`, ...fields(body), g.id, user.id).lastInsertRowid);
-    if (body.relation) relate(body.relation.type, same(body.relation.to), nid, body.relation.co ? same(body.relation.co) : null);
+    if (body.relation) relate(body.relation.type, same(body.relation.to), nid, body.relation.co ? same(body.relation.co) : null, user, g.id);
     return nid;
   });
   changed(g.id, user); return { id: nid };

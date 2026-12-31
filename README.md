@@ -1,6 +1,6 @@
 # Tribu
 
-Application web auto-hébergée pour la famille et les amis : sudoku (solo et battle à deux), anniversaires partagés et arbre généalogique avec notes. Elle s'installe sur téléphone et tablette, et s'utilise aussi sur PC. Le compte principal choisit les services et les groupes de chaque personne.
+Application web auto-hébergée pour la famille et les amis : sudoku (solo et battle à deux), anniversaires partagés et arbre généalogique avec photos et notes. Elle s'installe sur téléphone et tablette, et s'utilise aussi sur PC. Le compte principal choisit les services et les groupes de chaque personne.
 
 Node.js et SQLite, sans aucune dépendance.
 
@@ -31,14 +31,14 @@ Redéployer la stack (*Save & recreate* dans Dockhand) : `pull_policy: build` re
 
 ## Sauvegarde
 
-Une copie de la base par jour dans `/volume2/tribu/backups`, 14 conservées. Pour restaurer : arrêter la stack, supprimer `tribu.db`, `tribu.db-wal` et `tribu.db-shm`, copier la sauvegarde sous le nom `tribu.db`, redémarrer.
+Une copie de la base (photos comprises) par jour dans `/volume2/tribu/backups`, 14 conservées. Pour restaurer : arrêter la stack, supprimer `tribu.db`, `tribu.db-wal` et `tribu.db-shm`, copier la sauvegarde sous le nom `tribu.db`, redémarrer.
 
 Il n'y a pas de récupération par e-mail du mot de passe principal.
 
 ## Ajouter un service
 
 1. `app/server/modules/<nom>.js` : `defineModule({ id, name, home })` renvoie une fonction pour déclarer les routes. Le contrôle d'accès est automatique.
-2. `app/public/modules/<nom>.js` : exporte `{ id, path, name, icon, color, tile, render }`.
+2. `app/public/modules/<nom>.js` : exporte `{ id, path, name, icon, color, place, render }` ; `place(données, moment)` renvoie l'illustration (`art`) et les textes affichés sur la colline du service.
 3. Une ligne d'import dans `app/server/index.js`, une dans `app/public/app.js`, et le fichier dans la liste `SHELL` de `app/public/sw.js`.
 
 ## Tests
