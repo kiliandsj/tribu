@@ -1,0 +1,50 @@
+# Tribu
+
+Application web auto-hébergée pour la famille et les amis : sudoku (solo et battle à deux), anniversaires partagés et arbre généalogique avec notes. Elle s'installe sur téléphone et tablette, et s'utilise aussi sur PC. Le compte principal choisit les services et les groupes de chaque personne.
+
+Node.js et SQLite, sans aucune dépendance.
+
+## Installation
+
+1. Créer les dossiers de données :
+
+   ```sh
+   sudo mkdir -p /volume1/docker/tribu/data /volume2/tribu/backups
+   sudo chown -R 1000:10 /volume1/docker/tribu /volume2/tribu
+   ```
+
+2. Dans Dockhand, créer une stack `tribu` avec le contenu de `compose.yaml` et la démarrer. Les journaux du conteneur affichent le **code d'installation** ; il change à chaque redémarrage tant que le compte principal n'existe pas.
+3. Ouvrir l'accès avec Tailscale Funnel (ports possibles : 443, 8443 et 10000) :
+
+   ```sh
+   sudo docker exec tailscale tailscale funnel --bg --https=10000 http://127.0.0.1:8099
+   sudo docker exec tailscale tailscale funnel status
+   ```
+
+   Funnel rend public **tout** ce qui est servi sur le port choisi : en prendre un qui ne sert à rien d'autre. Pour couper l'accès : `tailscale funnel --https=10000 off`.
+4. Ouvrir `https://<nom du NAS>.<tailnet>.ts.net:10000`, saisir le code d'installation et créer le compte principal.
+5. Dans **Gestion**, créer les groupes et inviter. Chaque lien sert une fois et expire après 7 jours.
+
+## Mise à jour
+
+Redéployer la stack (*Save & recreate* dans Dockhand) : `pull_policy: build` reconstruit l'image avec le dernier code. Les données restent dans `/volume1/docker/tribu/data`.
+
+## Sauvegarde
+
+Une copie de la base par jour dans `/volume2/tribu/backups`, 14 conservées. Pour restaurer : arrêter la stack, supprimer `tribu.db`, `tribu.db-wal` et `tribu.db-shm`, copier la sauvegarde sous le nom `tribu.db`, redémarrer.
+
+Il n'y a pas de récupération par e-mail du mot de passe principal.
+
+## Ajouter un service
+
+1. `app/server/modules/<nom>.js` : `defineModule({ id, name, home })` renvoie une fonction pour déclarer les routes. Le contrôle d'accès est automatique.
+2. `app/public/modules/<nom>.js` : exporte `{ id, path, name, icon, color, tile, render }`.
+3. Une ligne d'import dans `app/server/index.js`, une dans `app/public/app.js`, et le fichier dans la liste `SHELL` de `app/public/sw.js`.
+
+## Tests
+
+```sh
+cd app && node --test
+```
+
+Polices Bricolage Grotesque et Figtree (OFL) : voir `LICENCES`.

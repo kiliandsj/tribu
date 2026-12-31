@@ -1,0 +1,19 @@
+services:
+  tribu:
+    build: https://github.com/kiliandsj/tribu.git#main
+    image: tribu
+    pull_policy: build # récupère la dernière version à chaque déploiement
+    restart: unless-stopped
+    user: "1000:10"
+    environment:
+      APP_NAME: Tribu # nom affiché dans l'application
+      TZ: Europe/Paris
+    ports:
+      - "127.0.0.1:8099:8080" # accessible seulement par Tailscale
+    volumes:
+      - /volume1/docker/tribu/data:/data
+      - /volume2/tribu/backups:/backups
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m

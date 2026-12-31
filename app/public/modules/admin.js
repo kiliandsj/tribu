@@ -1,0 +1,42 @@
+import { h, api, form, field, input, sheet, confirmSheet, act, toast, check, plural, icon } from '../ui.js';
+export default async function admin(host, _, ctx) {
+  const mods = (await api('GET', '/state')).modules; let d;
+  const share = (r, title, text) => {
+    const url = `${location.origin}/#/rejoindre/${r.token}`, box = input({ value: url, readonly: true, onfocus: e => e.target.select() });
+    sheet(title, h('p', text), field('Lien', box, `Utilisable une seule fois, pendant ${r.days} jours.`), h('div.row.end',
+      navigator.share && h('button.btn', { onclick: () => navigator.share({ title: ctx.app, url }).catch(() => {}) }, 'Partager'),
+      h('button.btn.main', { onclick: async () => { try { await navigator.clipboard.writeText(url); toast('Lien copié'); } catch { box.select(); toast('Copie le lien sélectionné'); } } }, 'Copier le lien')));
+  };
+  const pick = (list, on) => { const s = new Set(on); return { el: h('div.checks', list.map(x => check(x.name, s.has(x.id), e => e.target.checked ? s.add(x.id) : s.delete(x.id)))), s }; };
+  function invite() {
+    const n = input({ maxlength: 30 }), m = pick(mods, mods.map(x => x.id)), g = pick(d.groups, d.groups.length === 1 ? [d.groups[0].id] : []);
+    const s = sheet('Inviter quelqu’un', form([field('Prénom', n, 'Proposé comme pseudo, modifiable par la personne.'), h('div.field', h('span', 'Services'), m.el), h('div.field', h('span', 'Groupes'), g.el)], 'Créer le lien', async () => {
+      const r = await api('POST', '/admin/invites', { label: n.value, modules: [...m.s], groups: [...g.s] }); s.close(); await draw(); share(r, 'Invitation prête', 'Envoie ce lien à la personne concernée.');
+    }));
+  }
+  function user(u) {
+    const m = pick(mods, u.modules), gs = new Map(u.groups.map(g => [g.id, g.can_edit]));
+    const rows = d.groups.map(g => { const e = check('gestionnaire', !!gs.get(g.id), x => gs.set(g.id, x.target.checked ? 1 : 0), { disabled: !gs.has(g.id) }), box = e.firstChild; return h('div.split', check(g.name, gs.has(g.id), x => { if (x.target.checked) gs.set(g.id, 0); else { gs.delete(g.id); box.checked = false; } box.disabled = !x.target.checked; }), e); });
+    const s = sheet(u.name, form([
+      u.is_admin ? h('p', 'Compte principal : accès à tous les services et à tous les groupes.') : h('div.field', h('span', 'Services'), m.el),
+      h('div.field', h('span', 'Groupes'), rows, h('small', 'Un gestionnaire peut modifier toutes les fiches du groupe, pas seulement les siennes.')),
+    ], 'Enregistrer', async () => { await api('PUT', '/admin/users/' + u.id, { modules: u.is_admin ? undefined : [...m.s], groups: [...gs].map(([id, can_edit]) => ({ id, can_edit })) }); s.close(); toast('Accès mis à jour'); draw(); }),
+      !u.is_admin && h('div.actions',
+        h('button.btn', { onclick: act(async () => { const r = await api('POST', `/admin/users/${u.id}/reset`); s.close(); share(r, 'Nouveau code', `Envoie ce lien à ${u.name} pour choisir un nouveau code.`); }) }, 'Réinitialiser le code'),
+        h('button.btn', { onclick: act(async () => { await api('PUT', '/admin/users/' + u.id, { disabled: !u.disabled }); s.close(); draw(); }) }, u.disabled ? 'Réactiver' : 'Suspendre'),
+        h('button.btn.danger', { onclick: () => { s.close(); confirmSheet(`Supprimer ${u.name} ?`, 'Son compte, ses parties et ses battles seront effacés. Les anniversaires et les fiches de l’arbre restent.', 'Supprimer', async () => { await api('DELETE', '/admin/users/' + u.id); draw(); }); } }, 'Supprimer')));
+  }
+  function group(g) {
+    const n = input({ required: true, maxlength: 40, value: g?.name || '' });
+    const s = sheet(g ? 'Groupe' : 'Nouveau groupe', form([field('Nom', n)], g ? 'Renommer' : 'Créer', async () => { await api(g ? 'PUT' : 'POST', '/admin/groups' + (g ? '/' + g.id : ''), { name: n.value }); s.close(); draw(); }),
+      g && h('div.actions', h('button.btn.danger', { onclick: () => { s.close(); confirmSheet(`Supprimer « ${g.name} » ?`, g.persons ? `${plural(g.persons, 'fiche')} (anniversaires et arbre) et leurs notes seront effacées définitivement.` : 'Ce groupe ne contient aucune fiche.', 'Supprimer', async () => { await api('DELETE', '/admin/groups/' + g.id); draw(); }); } }, 'Supprimer le groupe')));
+  }
+  async function draw() {
+    d = await api('GET', '/admin'); const gname = id => d.groups.find(g => g.id === id)?.name, mname = id => mods.find(m => m.id === id).name;
+    host.replaceChildren(ctx.page('Gestion', { actions: [h('button.btn.main', { onclick: invite }, icon('plus'), 'Inviter')] },
+      h('h2.sec', 'Personnes'), h('div.list', d.users.map(u => h('button.item', { onclick: () => user(u) }, h('span.av', u.name[0].toUpperCase()), h('span.grow', h('b', u.name), h('small', u.disabled ? 'Suspendu' : u.is_admin ? 'Compte principal' : u.modules.map(mname).join(', ') || 'Aucun service')), h('small', u.groups.map(g => gname(g.id)).join(', '))))),
+      d.invites.length > 0 && [h('h2.sec', 'Invitations en attente'), h('div.list', d.invites.map(i => h('div.item', h('span.grow', h('b', i.label || 'Sans prénom'), h('small', 'Expire le ' + new Date(i.expires).toLocaleDateString('fr-FR'))), h('button.btn', { onclick: act(async () => { await api('DELETE', '/admin/invites/' + i.hash); draw(); }) }, 'Annuler'))))],
+      h('h2.sec', 'Groupes'), h('div.list', d.groups.map(g => h('button.item', { onclick: () => group(g) }, h('span.grow', h('b', g.name)), h('small', plural(g.persons, 'fiche'))))), h('button.btn', { onclick: () => group() }, icon('plus'), 'Nouveau groupe')));
+  }
+  await draw();
+}

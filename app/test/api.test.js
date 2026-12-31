@@ -1,0 +1,56 @@
+import test from 'node:test'; import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process'; import { mkdtempSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path';
+import { generate, rate, countSolutions, LEVELS } from '../public/shared/sudoku.js';
+const PORT = 8123, U = `http://127.0.0.1:${PORT}`; let srv;
+class C { constructor(ip) { this.ip = ip; } async r(m, p, b, h = {}) { const r = await fetch(U + '/api' + p, { method: m, headers: { 'X-Tribu': '1', 'X-Forwarded-For': this.ip, Cookie: this.c || '', ...h }, body: b && JSON.stringify(b) }); const c = r.headers.get('set-cookie'); if (c) this.c = c.split(';')[0]; return { s: r.status, d: await r.json() }; }
+  async ok(...a) { const r = await this.r(...a); assert.equal(r.s, 200, JSON.stringify([a, r.d])); return r.d; } async no(s, ...a) { const r = await this.r(...a); assert.equal(r.s, s, JSON.stringify([a, r.d])); return r.d; } }
+test.before(async () => { srv = spawn('node', ['server/index.js'], { env: { ...process.env, DATA_DIR: mkdtempSync(join(tmpdir(), 'tribu-')), PORT, SETUP_CODE: 'install' }, stdio: ['ignore', 'pipe', 'inherit'] }); for await (const l of srv.stdout) if (String(l).includes('écoute')) break; });
+test.after(() => srv.kill());
+const A = new C('1.1.1.1'), B = new C('2.2.2.2'), D = new C('3.3.3.3'); let fam, amis, bob, dan;
+const join2 = async (c, name, o) => { const l = await A.ok('POST', '/admin/invites', { label: name, ...o }); await c.ok('POST', '/link/use', { token: l.token, name, code: '482913' }); await c.no(404, 'POST', '/link/use', { token: l.token, name: 'x', code: '482913' }); return (await c.ok('GET', '/state')).me; };
+
+test('niveaux : unicité et palier', () => { for (const [i, l] of LEVELS.entries()) for (let k = 0; k < 3; k++) { const p = generate(l.id); assert.equal(countSolutions(p.puzzle), 1); assert.equal(rate(p.puzzle), i + 1); } });
+test('installation et invitations', async () => {
+  await A.no(403, 'POST', '/setup', { setup: 'faux', name: 'Kil', code: 'motdepasse-long', group: 'Famille' });
+  await A.ok('POST', '/setup', { setup: 'install', name: 'Kil', code: 'motdepasse-long', group: 'Famille' });
+  await B.no(403, 'POST', '/setup', { setup: 'install', name: 'X', code: 'motdepasse-long', group: 'F' });
+  fam = (await A.ok('GET', '/state')).me.groups[0].id; amis = (await A.ok('POST', '/admin/groups', { name: 'Amis' })).id;
+  bob = await join2(B, 'Bob', { modules: ['sudoku', 'birthdays', 'tree'], groups: [fam] }); dan = await join2(D, 'Dan', { modules: ['sudoku', 'birthdays'], groups: [amis] });
+  const l = await A.ok('POST', '/admin/invites', { label: 'z' }); for (const code of ['123456', '000000', '121212', '12345']) await new C('9.9.9.9').no(400, 'POST', '/link/use', { token: l.token, name: 'Z', code });
+  await new C('9.9.9.9').no(409, 'POST', '/link/use', { token: l.token, name: 'BOB', code: '482913' });
+});
+test('droits et protections', async () => {
+  await new C('4').no(401, 'GET', '/home'); await B.no(403, 'GET', '/admin'); await D.no(403, 'GET', `/tree/${amis}`); await B.no(403, 'GET', `/tree/${amis}`);
+  await B.no(403, 'POST', '/logout', {}, { 'X-Tribu': '0' });
+  const X = new C('5.5.5.5'); for (let i = 0; i < 6; i++) await X.no(401, 'POST', '/login', { name: 'Bob', code: 'mauvais' + i }); await X.no(429, 'POST', '/login', { name: 'Bob', code: '482913' });
+  const Y = new C('6.6.6.6'); await Y.ok('POST', '/login', { name: 'bob', code: '482913' });
+  const r = await A.ok('POST', `/admin/users/${bob.id}/reset`); await Y.ok('POST', '/link/use', { token: r.token, code: '739184' }); await B.no(401, 'GET', '/home'); await B.ok('POST', '/login', { name: 'Bob', code: '739184' });
+});
+test('anniversaires par groupe', async () => {
+  const p = await A.ok('POST', '/birthdays', { first: 'Jeanne', last: 'Test', birth: { d: 29, m: 2, y: 1960 }, group: fam });
+  await A.no(400, 'POST', '/birthdays', { first: 'J', birth: { d: 31, m: 4 }, group: fam }); await A.no(400, 'POST', '/birthdays', { first: 'J', birth: { d: 29, m: 2, y: 2023 }, group: fam });
+  await D.no(403, 'POST', '/birthdays', { first: 'J', birth: { d: 1, m: 4 }, group: fam }); assert.equal((await D.ok('GET', '/birthdays')).length, 0); assert.equal((await B.ok('GET', '/birthdays'))[0].edit, false);
+  await B.no(403, 'DELETE', '/birthdays/' + p.id); await A.ok('PUT', `/admin/users/${bob.id}`, { groups: [{ id: fam, can_edit: 1 }] }); await B.ok('PUT', '/birthdays/' + p.id, { first: 'Jeanne', birth: { d: 28, m: 2 } });
+});
+test('arbre : liens, cycles, notes, date partagée', async () => {
+  const add = (c, b) => c.ok('POST', `/tree/${fam}/persons`, b).then(r => r.id), j = (await A.ok('GET', '/birthdays'))[0].id;
+  const m = await add(A, { first: 'Moi', birth: { y: 1998, m: 5, d: 4 } }); await A.no(409, 'POST', `/tree/${fam}/persons`, { first: 'S', relation: { type: 'sibling', to: m } });
+  await add(A, { existing: j, relation: { type: 'parent', to: m } }); const pa = await add(B, { first: 'Papa', relation: { type: 'parent', to: m } }); await A.no(409, 'POST', `/tree/${fam}/persons`, { first: 'Trois', relation: { type: 'parent', to: m } });
+  const s = await add(A, { first: 'Soeur', relation: { type: 'sibling', to: m } }); await A.no(409, 'POST', `/tree/${fam}/persons`, { existing: m, relation: { type: 'parent', to: pa } });
+  const t = await A.ok('GET', `/tree/${fam}`); assert.equal(t.persons.length, 4); assert.equal(t.parents.filter(x => x.child === s).length, 2); assert.equal(t.couples.length, 1); assert.equal((await A.ok('GET', '/birthdays')).length, 2);
+  await B.ok('POST', `/tree/persons/${m}/notes`, { text: 'Né à Nantes' }); const n = (await A.ok('GET', `/tree/persons/${m}/notes`))[0]; assert.equal(n.name, 'Bob'); await A.no(403, 'PUT', '/tree/notes/' + n.id, { text: 'x' });
+  await A.no(409, 'DELETE', '/birthdays/' + m); await A.ok('POST', '/tree/unlink', { type: 'parent', a: m, b: pa }); await A.ok('DELETE', '/tree/persons/' + pa); assert.equal((await A.ok('GET', `/tree/${fam}`)).couples.length, 0);
+});
+test('battle : même grille, pénalité, premier gagnant', async () => {
+  await B.no(404, 'POST', '/sudoku/battles', { opponent: dan.id, level: 'facile' });
+  const b = await A.ok('POST', '/sudoku/battles', { opponent: bob.id, level: 'facile' }), P = `/sudoku/battles/${b.id}`;
+  await A.no(409, 'POST', P + '/accept'); await D.no(404, 'GET', P); const s = await B.ok('POST', P + '/accept'); assert.equal(s.puzzle, null); await A.no(409, 'POST', P + '/move', { cell: 0, value: 1 });
+  await new Promise(r => setTimeout(r, 5100)); const a = await A.ok('GET', P), c = await B.ok('GET', P); assert.equal(a.puzzle, c.puzzle); assert.equal(a.solution, null);
+  const { solve } = await import('../public/shared/sudoku.js'), sol = solve(a.puzzle), holes = [...a.puzzle].flatMap((x, i) => x === '0' ? [i] : []);
+  const w = await B.ok('POST', P + '/move', { cell: holes[0], value: sol[holes[0]] % 9 + 1 }); assert.equal(w.result, 'wrong'); assert.ok(w.blockedUntil - w.now > 9000); assert.equal((await B.ok('POST', P + '/move', { cell: holes[0], value: sol[holes[0]] })).result, 'ignored');
+  let r; for (const i of holes) r = await A.ok('POST', P + '/move', { cell: i, value: sol[i] }); assert.equal(r.won, true); assert.equal((await B.ok('GET', P)).won, false); assert.deepEqual((await A.ok('GET', '/home')).sudoku.score, { won: 1, lost: 0 });
+});
+test('solo et suppression de compte', async () => {
+  const s = await B.ok('POST', '/sudoku/solo', { level: 'moyen' }); await B.no(400, 'PUT', '/sudoku/solo', { ...s, grid: '1'.repeat(81) }); assert.equal((await B.ok('PUT', '/sudoku/solo', { ...s, grid: s.solution, seconds: 90 })).record, true);
+  await A.no(400, 'DELETE', `/admin/users/${(await A.ok('GET', '/state')).me.id}`); await A.ok('DELETE', `/admin/users/${bob.id}`); await B.no(401, 'GET', '/home');
+});

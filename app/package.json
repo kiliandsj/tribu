@@ -1,0 +1,1 @@
+{ "name": "tribu", "version": "1.0.0", "type": "module", "private": true, "scripts": { "start": "node server/index.js", "test": "node --test" }, "engines": { "node": ">=22.13" } }
