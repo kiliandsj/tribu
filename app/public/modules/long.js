@@ -41,7 +41,7 @@ async function play(host, ctx, src) {
   function over() {
     if (shown === 'over' + (v.round ?? '') && stage.querySelector('.ltable')) return;
     stage.replaceChildren(h('h1.lh', duel ? v.won ? 'Gagné' : v.winner ? 'Perdu' : 'Égalité' : `${v.points} lettres sur ${v.max}`), duel && h('p.lscore', v.reason === 'forfeit' ? v.won ? `${v.opponent.name} a abandonné` : 'Tu as abandonné' : `${v.points} – ${v.theirs}`) || '', v.results.length ? table() : '');
-    side.replaceChildren(h('div.cbtns', gainCard(SELF, v.gain) || '', h('div.row', h('button.btn', { onclick: quit }, 'Retour'), duel ? h('button.btn.main', { onclick: act(async () => { const n = await api('POST', '/long/duels', { opponent: v.opponent.id }); ctx.go('long/battle/' + n.id); }) }, 'Revanche') : h('button.btn.main', { onclick: act(async () => { if (v.kind === 'jour') { ctx.go('long/serie'); return; } v = null; shown = ''; apply(await api('POST', '/long/serie', { fresh: true })); }) }, v.kind === 'jour' ? 'Jouer une série' : 'Nouvelle série')), v.board?.length > 0 && [h('h3', 'Classement du jour'), ranks(v.board)]));
+    side.replaceChildren(h('div.cbtns', gainCard(SELF, v.gain) || '', h('div.row', h('button.btn', { onclick: quit }, 'Retour'), duel ? h('button.btn.main', { onclick: act(async () => { const n = await api('POST', '/long/duels', { opponent: v.opponent.id }); ctx.go('long/battle/' + n.id); }) }, 'Revanche') : h('button.btn.main', { onclick: act(async () => { if (v.kind === 'jour') { ctx.go('long/serie'); return; } v = null; shown = ''; apply(await src.fresh()); }) }, v.kind === 'jour' ? 'Jouer une série' : 'Nouvelle série')), v.board?.length > 0 && [h('h3', 'Classement du jour'), ranks(v.board)]));
   }
   function beat() {
     if (!v || dead) return; const end = v.phase === 'count' ? v.startAt : v.until; if (!end) return; const left = end - now(), s = Math.max(0, Math.ceil(left / 1000)); secs.textContent = s; secs.classList.toggle('low', v.phase === 'play' && s <= 10);
@@ -56,7 +56,7 @@ async function play(host, ctx, src) {
 const ranks = l => h('ol.ranks', l.map((r, i) => h('li', { class: r.me ? 'me' : '' }, h('b', i + 1), h('span.grow', r.me ? 'Toi' : r.name, r.word && h('small', up(r.word))), h('span', plural(r.points, 'lettre')))));
 const solo = kind => { const s = { kind, title: kind === 'jour' ? 'Tirage du jour' : 'Série', id: null, load: () => api('POST', '/long/' + kind, {}), send: (a, d) => api('POST', `/long/solo/${s.id}/${a}`, d) }; return s; };
 // Une série relancée change d'identifiant : on suit celui de la dernière réponse.
-const serie = () => { const s = solo('serie'), keep = async p => { const r = await p; s.id = r.id; return r; }; return { ...s, load: () => keep(s.load()), send: (a, d) => keep(s.send(a, d)) }; };
+const serie = () => { const s = solo('serie'), keep = async p => { const r = await p; s.id = r.id; return r; }; return { ...s, load: () => keep(s.load()), send: (a, d) => keep(s.send(a, d)), fresh: () => keep(api('POST', '/long/serie', { fresh: true })) }; };
 const versus = id => ({ kind: 'duel', title: 'Battle', id, load: () => api('GET', '/long/duels/' + id), send: (a, d = {}) => api('POST', `/long/duels/${id}/${a}`, d) });
 
 async function lobby(host, ctx) {
