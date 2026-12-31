@@ -39,7 +39,7 @@ Il n'y a pas de récupération par e-mail du mot de passe principal.
 
 1. `app/server/modules/<nom>.js` : `defineModule({ id, name, home })` renvoie une fonction pour déclarer les routes. Le contrôle d'accès est automatique.
 2. `app/public/modules/<nom>.js` : exporte `{ id, path, name, icon, color, place, render }` ; `place(données, moment)` renvoie l'illustration (`art`) et les textes affichés sur la colline du service.
-3. Une ligne d'import dans `app/server/index.js`, une dans `app/public/app.js`, et le fichier dans la liste `SHELL` de `app/public/sw.js`.
+3. Une ligne d'import dans `app/server/index.js`, une dans `app/public/app.js` (liste `GAMES` pour un jeu, avec `game: true` côté serveur, ou `SERVICES`), et le fichier dans la liste `SHELL` de `app/public/sw.js`.
 
 ## Tests
 

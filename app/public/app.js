@@ -3,11 +3,14 @@ import { moment, sky, snow, crest } from './scene.js';
 import sudoku from './modules/sudoku.js';
 import birthdays from './modules/birthdays.js';
 import tree from './modules/tree.js';
+import { gamesHub, gamesPlace } from './modules/games.js';
 import * as account from './modules/account.js';
 import admin from './modules/admin.js';
 
 // ---- Modules côté interface : ajouter une ligne ici pour un nouveau service ----
-const MODULES = [sudoku, birthdays, tree];
+const GAMES = [sudoku];           // rangés dans l'espace Jeux
+const SERVICES = [birthdays, tree]; // chacun a sa colline sur l'accueil
+const MODULES = [...GAMES, ...SERVICES];
 
 const root = document.getElementById('app');
 const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* stockage indisponible */ } }, del(k) { try { localStorage.removeItem(k); } catch { /* idem */ } } };
@@ -17,16 +20,21 @@ export const ctx = {
   on(type, fn) { const l = [type, fn]; listeners.add(l); return () => listeners.delete(l); },
   emit(type, d) { for (const [t, f] of [...listeners]) if (t === type) f(d); },
   reload: () => boot(),
+  gamesOnly: () => !mods().some(m => SERVICES.includes(m)),
+  greet: at => `${at.newYear ? 'Bonne année' : at.hour < 5 || at.hour >= 18 ? 'Bonsoir' : 'Bonjour'} ${ctx.me.name}`,
   page(title, { back = '', actions = [], cls = '', wide } = {}, ...kids) { // page standard avec barre de titre
     return h('main.page', { class: cls + (wide ? ' wide' : '') }, h('header.bar', back !== null && ibtn('back', 'Retour', () => ctx.go(back), 'back'), h('h1', title), ...actions), ...kids);
   },
 };
 let cleanup = null, stream = null, turn = 0;
-const mods = () => MODULES.filter(m => ctx.me.modules.includes(m.id));
+const mods = () => MODULES.filter(m => ctx.me.modules.includes(m.id)), games = () => mods().filter(m => GAMES.includes(m)), services = () => mods().filter(m => SERVICES.includes(m));
+const hub = gamesHub(games);
+const HUB = { id: 'games', name: 'Jeux', path: 'jeux', icon: 'dice', color: 'blue', place: (_, __, data) => gamesPlace(games(), data) };
+const places = () => [...(games().length ? [HUB] : []), ...services()];
 
 function rail(path) {
-  const a = (p, ic, name, color) => h('a', { href: '#/' + p, class: path === p ? 'on' : '', 'aria-current': path === p && 'page', title: name, css: color ? { '--c': `var(--${color})` } : {} }, icon(ic), h('span', name));
-  return h('nav.rail', { 'aria-label': 'Services' }, a('', 'home', 'Accueil'), mods().map(m => a(m.path, m.icon, m.name, m.color)), ctx.me.admin && a('gestion', 'users', 'Gestion'), a('compte', 'gear', 'Mon compte'));
+  const a = (p, ic, name, color) => h('a', { href: '#/' + p, class: path === p || (p === 'jeux' && GAMES.some(g => g.path === path)) ? 'on' : '', 'aria-current': path === p && 'page', title: name, css: color ? { '--c': `var(--${color})` } : {} }, icon(ic), h('span', name));
+  return h('nav.rail', { 'aria-label': 'Services' }, a('', 'home', 'Accueil'), (ctx.gamesOnly() ? games() : places()).map(m => a(m.path, m.icon, m.name, m.color)), ctx.me.admin && a('gestion', 'users', 'Gestion'), a('compte', 'gear', 'Mon compte'));
 }
 async function render() {
   const my = ++turn; cleanup?.(); cleanup = null; document.querySelectorAll('dialog').forEach(d => d.close());
@@ -35,21 +43,21 @@ async function render() {
   if (path === 'rejoindre') return root.replaceChildren(await account.join(ctx, args[0]));
   if (ctx.setup) return root.replaceChildren(account.setup(ctx));
   if (!ctx.me) return root.replaceChildren(account.login(ctx));
-  const m = mods().find(m => m.path === path), view = path === '' ? home : path === 'compte' ? account.profile : path === 'gestion' && ctx.me.admin ? admin : m?.render;
+  const m = mods().find(m => m.path === path), view = path === '' ? (games().length && ctx.gamesOnly() ? hub : home) : path === 'jeux' && games().length ? (ctx.gamesOnly() ? null : hub) : path === 'compte' ? account.profile : path === 'gestion' && ctx.me.admin ? admin : m?.render;
   if (!view) return ctx.go('');
   if (m) document.body.style.setProperty('--c', `var(--${m.color})`);
-  const host = h('div.host'); root.replaceChildren(...(path ? [rail(path)] : []), host); scrollTo(0, 0);
+  const host = h('div.host'); root.replaceChildren(...(path && path !== 'jeux' ? [rail(path)] : []), host); scrollTo(0, 0);
   try { const c = await view(host, args, ctx); if (my === turn) cleanup = c; else c?.(); }
   catch (e) { if (my === turn) host.replaceChildren(ctx.page('Indisponible', {}, h('p', e.message), h('button.btn', { onclick: render }, 'Réessayer'))); }
 }
 async function home(host) {
   const draw = async () => {
     let data = {}; try { data = await api('GET', '/home'); store.set('home', data); } catch (e) { if (!e.offline) throw e; data = store.get('home') || {}; }
-    const at = moment(), hello = at.newYear ? 'Bonne année' : at.hour < 5 || at.hour >= 18 ? 'Bonsoir' : 'Bonjour', list = mods();
+    const at = moment(), list = places();
     // Du plus lointain au plus proche : le premier service déclaré est au premier plan.
     host.replaceChildren(h('main.scene', { class: at.phase + ' ' + at.season }, sky(at), at.season === 'winter' && snow(),
-      h('header.hello', h('div', h('h1', `${hello} ${ctx.me.name}`), h('p', new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }))), h('div.row', ctx.me.admin && ibtn('users', 'Gestion des accès', () => ctx.go('gestion')), ibtn('gear', 'Mon compte', () => ctx.go('compte')))),
-      h('div.lands', { css: { '--n': list.length } }, [...list].reverse().map((m, i) => { const p = m.place(data[m.id], at); return h('section.land', { class: i % 2 ? 'flip' : '', css: { '--c': `var(--${m.color})`, '--pn': (list.length > 1 ? i / (list.length - 1) * 100 : 100) + '%', '--i': i } }, crest(i),
+      h('header.hello', h('div', h('h1', ctx.greet(at)), h('p', new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }))), h('div.row', ctx.me.admin && ibtn('users', 'Gestion des accès', () => ctx.go('gestion')), ibtn('gear', 'Mon compte', () => ctx.go('compte')))),
+      h('div.lands', { class: list.length === 1 ? 'one' : '', css: { '--n': list.length } }, [...list].reverse().map((m, i) => { const p = m.place(data[m.id], at, data); return h('section.land', { class: i % 2 ? 'flip' : '', css: { '--c': `var(--${m.color})`, '--pn': (list.length > 1 ? i / (list.length - 1) * 100 : 100) + '%', '--i': i } }, crest(i),
         h('div.spot', h('a.go', { href: '#/' + (p.href || m.path), 'aria-label': m.name, tabindex: -1 }, p.art), h('div.sign', h('a', { href: '#/' + m.path }, h('h2', m.name), h('p', p.text), p.more && h('small', p.more)), p.action && h('a.btn.main', { href: '#/' + p.action[1] }, p.action[0])))); }),
         !list.length && h('div.empty', h('h2', 'Aucun service pour l’instant'), h('p', 'La personne qui t’a invité peut t’ouvrir des accès.')))));
   };

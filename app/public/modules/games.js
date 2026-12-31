@@ -1,0 +1,23 @@
+// L'espace Jeux : un seul encart sur l'accueil, et ici tous les jeux accessibles à la personne.
+import { h, api, ibtn } from '../ui.js';
+import { moment, sky, snow, crest, wheelArt, plotArt } from '../scene.js';
+
+const rank = p => p.state === 'challenge' ? 0 : p.state === 'progress' ? 1 : 2;
+// Résumé pour l'encart de l'accueil : d'abord les défis, puis les parties en cours.
+export function gamesPlace(games, data) {
+  const all = games.map(g => ({ g, p: g.place(data[g.id]) })).sort((a, b) => rank(a.p) - rank(b.p)), top = all[0], live = top && rank(top.p) < 2;
+  return { art: wheelArt(games.length, top?.p.state === 'challenge'), text: live ? `${top.g.name} : ${top.p.text}` : games.length > 1 ? `${games.length} jeux` : games[0].name, action: live ? top.p.action : ['Jouer', 'jeux'] };
+}
+export const gamesHub = games => async function render(host, _, ctx) {
+  const root = ctx.gamesOnly(); // la personne n'a que des jeux : cet écran est son accueil
+  async function draw() {
+    let data = {}; try { data = await api('GET', '/home'); ctx.store.set('home', data); } catch (e) { if (!e.offline) throw e; data = ctx.store.get('home') || {}; }
+    const at = moment(), list = games(), tools = root && h('div.row', ctx.me.admin && ibtn('users', 'Gestion des accès', () => ctx.go('gestion')), ibtn('gear', 'Mon compte', () => ctx.go('compte')));
+    host.replaceChildren(h('main.scene.gameland', { class: at.phase + ' ' + at.season }, sky(at), at.season === 'winter' && snow(),
+      root ? h('header.hello', h('div', h('h1', ctx.greet(at)), h('p', 'À quoi joue-t-on ?')), tools) : h('header.hello', h('div.titled', ibtn('back', 'Retour', () => ctx.go('')), h('h1', 'Jeux'))),
+      h('div.ground', crest(1), h('div.lots', list.map(g => { const p = g.place(data[g.id]); return h('article.lot', { css: { '--c': `var(--${g.color})` } }, h('a.build', { href: '#/' + g.path, 'aria-label': g.name, tabindex: -1 }, p.art), h('div.sign', h('a', { href: '#/' + g.path }, h('h2', g.name), h('p', p.text), p.more && h('small', p.more)), h('a.btn.main', { href: '#/' + p.action[1] }, p.action[0]))); }),
+        h('article.lot.free', h('div.build', plotArt()), h('p', 'Terrain libre pour le prochain jeu'))))));
+  }
+  document.body.classList.add('outside'); await draw();
+  const again = () => draw().catch(() => {}), off = [ctx.on('battle', again), ctx.on('resume', again)]; return () => off.forEach(f => f());
+};

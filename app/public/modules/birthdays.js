@@ -1,26 +1,53 @@
-import { h, api, form, field, input, select, dateInput, sheet, confirmSheet, icon, inDays, dayText, MONTHS, empty } from '../ui.js';
+import { h, api, form, field, input, select, dateInput, sheet, confirmSheet, icon, ibtn, inDays, dayText, MONTHS, empty } from '../ui.js';
 import { avatar, portrait } from '../photo.js';
-import { svg, cakeArt } from '../scene.js';
+import { svg, cakeArt, moment, sky, snow, crest } from '../scene.js';
 const full = b => [b.first, b.last].filter(Boolean).join(' ');
 const ageText = b => b.age ? `${b.age} ${b.age > 1 ? 'ans' : 'an'}` : '';
-const DAY = 864e5, SHORT = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+const SHORT = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'], CARD = 126, H = 430;
+const season = m => m === 11 || m < 2 ? 'winter' : m < 5 ? 'spring' : m < 8 ? 'summer' : 'autumn';
 
-// La roue de l'année : aujourd'hui en haut, la suite dans le sens des aiguilles d'une montre.
-function wheel(list, open) {
-  const now = new Date(), y0 = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()), P = (a, r) => [200 + Math.sin(a) * r, 200 - Math.cos(a) * r], A = days => days / 365.25 * 2 * Math.PI;
-  let s = '';
-  for (let i = -1; i < 12; i++) {
-    const from = Date.UTC(now.getFullYear(), now.getMonth() + i + (i < 0 ? 12 : 0), 1), to = Date.UTC(now.getFullYear(), now.getMonth() + i + (i < 0 ? 12 : 0) + 1, 1); let a = A((from - y0) / DAY), b = A((to - y0) / DAY); const m = new Date(from).getUTCMonth();
-    if (i < 0) continue; if (i === 0) { /* le mois en cours est coupé par aujourd'hui : on le dessine d'un seul tenant */ }
-    const g = .012, [x1, y1] = P(a + g, 183), [x2, y2] = P(b - g, 183), mid = ((a + b) / 2 + 4 * Math.PI) % (2 * Math.PI), low = mid > Math.PI / 2 && mid < 1.5 * Math.PI, r = low ? 188 : 178, [t1, u1] = P(low ? b : a, r), [t2, u2] = P(low ? a : b, r);
-    s += `<path class="mo q${Math.floor(((m + 1) % 12) / 3)}" d="M${x1} ${y1}A183 183 0 0 1 ${x2} ${y2}"/><path id="mo${m}" class="np" d="M${t1} ${u1}A${r} ${r} 0 0 ${low ? 0 : 1} ${t2} ${u2}"/><text class="mt"><textPath href="#mo${m}" startOffset="50%">${SHORT[m]}</textPath></text>`;
+// La guirlande de l'année : douze mois à partir d'aujourd'hui. Un mois vide reste étroit, un mois chargé s'élargit.
+function garland(list, open, room) {
+  const now = new Date(), M = now.getMonth(), D = now.getDate(), SIDE = room >= 1000 ? 88 : 0, LEAD = 214 + SIDE;
+  const months = Array.from({ length: 13 }, (_, i) => ({ m: (M + i) % 12, i, days: new Date(now.getFullYear(), M + i + 1, 0).getDate(), who: [] }));
+  for (const b of list) { const k = (b.m - 1 - M + 12) % 12; months[k === 0 && b.d < D ? 12 : k].who.push(b); }
+  if (!months[12].who.length) months.pop();
+  if (!months[0].who.length && months[0].days - D < 7) months.shift(); // fin de mois sans date : on commence au mois suivant
+  const need = p => Math.max(p.i === 0 && !p.who.length ? 104 : 140, p.who.length * CARD + 34);
+  const spare = Math.max(0, room - LEAD - months.reduce((s, p) => s + need(p), 0)) / months.length; // écran large et peu de dates : on étire
+  let x = LEAD; for (const p of months) { p.x = x; p.w = need(p) + spare; x += p.w; }
+  const W = Math.ceil(x + 24), hang = [];
+  for (const p of months) { // à sa date, puis on écarte les portraits qui se toucheraient
+    const lo = p.x + CARD / 2 + 8, hi = p.x + p.w - CARD / 2 - 8, from = p.i === 0 ? D : 1, to = p.i === 12 ? D : p.days; p.who.sort((a, b) => a.d - b.d);
+    const at = p.who.map(b => lo + (hi - lo) * Math.min(1, Math.max(0, (b.d - from) / Math.max(1, to - from))));
+    for (let i = 1; i < at.length; i++) at[i] = Math.max(at[i], at[i - 1] + CARD); for (let i = at.length - 1, cap = hi; i >= 0; i--) { at[i] = Math.min(at[i], cap); cap = at[i] - CARD; }
+    p.who.forEach((b, i) => hang.push({ b, x: at[i], p }));
   }
-  const placed = [], pins = list.map(b => { const a = A(b.days); let p; search: for (const near of [44, 30]) for (const [r, o] of [[141, 0], [98, 0], [141, .2], [98, .3], [141, -.2], [98, -.3], [141, .45], [98, .6]]) { p = P(a + o, r); if (!placed.some(q => Math.hypot(q[0] - p[0], q[1] - p[1]) < near)) break search; } const free = !placed.some(q => Math.hypot(q[0] - p[0], q[1] - p[1]) < 24); if (free) placed.push(p); const [ex, ey] = P(a, 166); s += `<path class="ray" d="M${p[0]} ${p[1]}L${ex} ${ey}"/>`; return free && h('button.pin', { css: { left: p[0] / 4 + '%', top: p[1] / 4 + '%' }, 'aria-label': `${full(b)}, ${dayText(b.d, b.m)}, ${inDays(b.days)}`, class: b.days === 0 ? 'now' : '', onclick: () => open(b) }, avatar(b)); });
-  const n = list[0], same = list.filter(b => b.days === n.days);
-  return h('section.wheel', svg(`<svg viewBox="0 0 400 400" aria-hidden="true"><circle class="disc" cx="200" cy="200" r="168"/>${s}<path class="hand" d="M200 14l-11-20h22z"/></svg>`), h('div.hub', h('b', n.days === 0 ? 'Auj.' : n.days), h('span', n.days === 0 ? 'on fête' : n.days === 1 ? 'jour avant' : 'jours avant'), h('strong', same.length > 2 ? `${same[0].first} et ${same.length - 1} autres` : same.map(b => b.first).join(' et '))), pins);
+  const rope = (p, t) => 34 + 4 * Math.min(46, 16 + p.w * .07) * t * (1 - t), f = n => n.toFixed(1);
+  const wave = (y, amp, len, ph) => { let d = `M0 ${H}V${y}`; for (let a = 0; a <= W + 40; a += 40) d += `L${a} ${f(y + Math.sin(a / len + ph) * amp)}`; return d + `V${H}Z`; };
+  const stops = months.map(p => `<stop class="g-${season(p.m)}" offset="${f((p.x + p.w / 2) / W * 100)}%"/>`).join('');
+  const lands = months.map((p, n) => {
+    const sag = Math.min(46, 16 + p.w * .07), s = season(p.m), flags = Math.max(3, Math.round(p.w / 30));
+    const tree = (tx, k) => { const ty = 318 + Math.sin(tx / 170 + 1) * 12; return `<g class="s-${s}" transform="translate(${f(tx)} ${f(ty)}) scale(${k})">${s === 'winter' ? '<circle class="snowcap" cx="-14" cy="-54" r="19"/><circle class="snowcap" cx="13" cy="-58" r="21"/><circle class="snowcap" cx="0" cy="-77" r="19"/>' : ''}<path class="trunk" d="M-5 8Q-3 -20 -4 -44H4Q3 -20 6 8Z"/><circle class="leaf0" cx="-14" cy="-49" r="19"/><circle class="leaf1" cx="13" cy="-53" r="21"/><circle class="leaf2" cx="0" cy="-72" r="19"/></g>`; };
+    return { back: tree(p.x + 30 + (n * 53) % 40, .8 + (n * 7 % 4) * .1) + (p.w > 240 ? tree(p.x + p.w - 60 - (n * 31) % 50, .7) : ''),
+      front: `<path class="rope" d="M${f(p.x)} 34Q${f(p.x + p.w / 2)} ${f(34 + 2 * sag)} ${f(p.x + p.w)} 34"/>${Array.from({ length: flags }, (_, i) => { const t = (i + .5) / flags, a = p.x + p.w * t, y = rope(p, t) - 1; return `<path class="flag${(i + n) % 4}" d="M${f(a - 8)} ${f(y)}H${f(a + 8)}L${f(a)} ${f(y + 17)}Z"/>`; }).join('')}<path class="pole" d="M${f(p.x)} 28V${f(330 + Math.sin(p.x / 170 + 1) * 12)}"/>`,
+      name: `<text class="mname" x="${f(p.x + p.w / 2)}" y="376">${p.w < 136 ? SHORT[p.m] : MONTHS[p.m]}</text>` };
+  });
+  const cards = hang.map(({ b, x: cx, p }, i) => { const y = rope(p, (cx - p.x) / p.w), drop = 16 + (i * 29 + b.id * 11) % 34, next = b.days === list[0].days; return { string: `<path class="string" d="M${f(cx)} ${f(y)}V${f(y + drop + 8)}"/>`, el: h('button.lantern', { class: next ? 'next' : '', css: { left: cx + 'px', top: y + drop + 'px', '--w': (i * 7 % 10) / -3 + 's' }, 'aria-label': `${full(b)}, ${dayText(b.d, b.m)}, ${inDays(b.days)}`, onclick: () => open(b) }, avatar(b), h('span.plate', h('b', b.first), h('span', `${b.d === 1 ? '1er' : b.d} ${SHORT[b.m - 1]}`), h('small', next ? inDays(b.days) : ageText(b) || inDays(b.days)))) }; });
+  const last = lands.length && months.at(-1), end = f(last.x + last.w), n = list[0], same = list.filter(b => b.days === n.days);
+  const art = svg(`<svg class="strip" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true"><defs><linearGradient id="yr" gradientUnits="userSpaceOnUse" x1="0" x2="${W}" y1="0" y2="0">${stops}</linearGradient></defs><g class="soil"><path fill="url(#yr)" opacity=".55" d="${wave(290, 16, 210, 0)}"/><path fill="url(#yr)" d="${wave(318, 12, 170, 1)}"/></g><path class="pole" d="M${SIDE + 102} 200V336"/>${lands.map(l => l.back).join('')}${lands.map(l => l.front).join('')}<path class="pole" d="M${end} 28V326"/>${cards.map(c => c.string).join('')}${lands.map(l => l.name).join('')}</svg>`);
+  const strip = h('div.track2', { css: { width: W + 'px' } }, art, h('div.today', { css: { left: SIDE + 16 + 'px' } }, h('small', 'Aujourd’hui'), h('b', `${D === 1 ? '1er' : D} ${MONTHS[M]}`), h('p', n.days === 0 ? `On fête ${same.map(b => b.first).join(' et ')}` : [h('strong', n.days), ` ${n.days > 1 ? 'jours' : 'jour'} avant ${same.length > 2 ? `${same[0].first} et ${same.length - 1} autres` : same.map(b => b.first).join(' et ')}`])), cards.map(c => c.el));
+  const view = h('div.roll', { tabindex: 0, role: 'region', 'aria-label': 'Guirlande des anniversaires, à faire défiler' }, strip), go = d => view.scrollBy({ left: d * view.clientWidth * .8, behavior: 'smooth' });
+  const prev = ibtn('back', 'Mois précédents', () => go(-1), 'nav l'), nxt = ibtn('back', 'Mois suivants', () => go(1), 'nav r'), edges = () => { prev.hidden = view.scrollLeft < 8; nxt.hidden = view.scrollLeft + view.clientWidth > view.scrollWidth - 8; };
+  view.addEventListener('scroll', edges, { passive: true }); requestAnimationFrame(edges);
+  let grab = null; // glisser à la souris ; au doigt, le défilement est natif
+  view.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && !e.button) grab = { x: e.clientX, s: view.scrollLeft, moved: false }; });
+  view.addEventListener('pointermove', e => { if (!grab) return; const d = e.clientX - grab.x; if (Math.abs(d) > 5) grab.moved = true; if (grab.moved) view.scrollLeft = grab.s - d; });
+  view.addEventListener('pointerup', () => { const g = grab; grab = null; if (g?.moved) view.addEventListener('click', e => { e.stopPropagation(); e.preventDefault(); }, { capture: true, once: true }); }); view.addEventListener('pointerleave', () => { grab = null; });
+  return { el: h('div.garland', view, prev, nxt), view };
 }
 async function render(host, _, ctx) {
-  let all = [], gid = 0, q = ''; const groups = ctx.me.groups, body = h('div.bd');
+  let all = [], gid = 0, q = '', roll = null; const at = moment(), groups = ctx.me.groups, body = h('div.bd'), stage = h('div.stage2');
   const edit = b => {
     const f = input({ required: true, maxlength: 60, value: b?.first || '' }), l = input({ maxlength: 60, value: b?.last || '' }), d = dateInput('Date de naissance', b || {}, 'Année facultative : elle sert à afficher l’âge.');
     const g = select(groups.map(g => [g.id, g.name]), gid || groups[0]?.id);
@@ -33,15 +60,18 @@ async function render(host, _, ctx) {
   function draw() {
     const list = all.filter(b => (!gid || b.group === gid) && full(b).toLocaleLowerCase('fr').includes(q));
     const months = []; for (const b of list) { if (months.at(-1)?.[0].m !== b.m) months.push([]); months.at(-1).push(b); }
-    body.replaceChildren(...(!list.length ? [empty(all.length ? 'Aucun résultat' : 'La roue est vide', all.length ? 'Essaie un autre nom ou un autre groupe.' : 'Ajoute le premier anniversaire : il sera visible par ton groupe.')] : [!q && wheel(list, show),
+    const left = roll?.scrollLeft || 0; if (!q) { if (list.length) { const g = garland(list, show, host.clientWidth); roll = g.view; stage.replaceChildren(g.el); roll.scrollLeft = left; } else { roll = null; stage.replaceChildren(); } }
+    body.replaceChildren(...(!list.length ? [empty(all.length ? 'Aucun résultat' : 'La guirlande est vide', all.length ? 'Essaie un autre nom ou un autre groupe.' : 'Ajoute le premier anniversaire : il sera visible par ton groupe.')] : [
       h('div.months', months.map(m => h('section', h('h2.sec', MONTHS[m[0].m - 1].replace(/^./, c => c.toUpperCase())), h('div.list', m.map(b => h('button.item', { onclick: () => show(b) }, avatar(b), h('span.grow', h('b', full(b)), h('small', [dayText(b.d, b.m), ageText(b), groups.length > 1 && groups.find(g => g.id === b.group)?.name].filter(Boolean).join(', '))), h('small', inDays(b.days))))))))].filter(Boolean)));
   }
   const load = async () => { all = await api('GET', '/birthdays'); draw(); };
   const chips = groups.length > 1 && h('div.chips', [{ id: 0, name: 'Tous' }, ...groups].map(g => h('button.chip', { 'aria-pressed': String(g.id === gid), onclick: e => { gid = g.id; for (const c of chips.children) c.setAttribute('aria-pressed', String(c === e.currentTarget)); draw(); } }, g.name)));
-  await load();
-  host.append(ctx.page('Anniversaires', { actions: [groups.length > 0 && h('button.btn.main', { onclick: () => edit() }, icon('plus'), 'Ajouter')] },
-    !groups.length && empty('Aucun groupe', 'Il faut appartenir à un groupe pour partager des dates.'), chips, all.length > 7 && input({ type: 'search', placeholder: 'Rechercher un prénom ou un nom', 'aria-label': 'Rechercher', oninput: e => { q = e.target.value.trim().toLocaleLowerCase('fr'); draw(); } }), groups.length > 0 && body));
-  const again = () => load().catch(() => {}), off = [ctx.on('people', again), ctx.on('resume', again)]; return () => off.forEach(f => f());
+  const find = input({ type: 'search', placeholder: 'Rechercher un prénom ou un nom', 'aria-label': 'Rechercher', oninput: e => { q = e.target.value.trim().toLocaleLowerCase('fr'); draw(); } });
+  const top = ctx.page('Anniversaires', { cls: `bdpage scene ${at.phase} ${at.season}`, wide: true, actions: [groups.length > 0 && h('button.btn.main', { onclick: () => edit() }, icon('plus'), 'Ajouter')] }, chips, stage, h('section.under', crest(1), h('div.inner', !groups.length && empty('Aucun groupe', 'Il faut appartenir à un groupe pour partager des dates.'), find, groups.length > 0 && body)));
+  top.prepend(sky(at), ...(at.season === 'winter' ? [snow()] : [])); host.append(top);
+  await load(); find.hidden = all.length <= 7;
+  let hw = host.clientWidth; const ro = new ResizeObserver(() => { if (host.clientWidth !== hw) { hw = host.clientWidth; draw(); } }); ro.observe(host);
+  const again = () => load().catch(() => {}), off = [ctx.on('people', again), ctx.on('resume', again)]; return () => { off.forEach(f => f()); ro.disconnect(); };
 }
 export default {
   id: 'birthdays', path: 'anniversaires', name: 'Anniversaires', icon: 'cake', color: 'rose', render,

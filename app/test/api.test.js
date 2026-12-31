@@ -53,7 +53,11 @@ test('battle : même grille, pénalité, premier gagnant', async () => {
   const w = await B.ok('POST', P + '/move', { cell: holes[0], value: sol[holes[0]] % 9 + 1 }); assert.equal(w.result, 'wrong'); assert.ok(w.blockedUntil - w.now > 9000); assert.equal((await B.ok('POST', P + '/move', { cell: holes[0], value: sol[holes[0]] })).result, 'ignored');
   let r; for (const i of holes) r = await A.ok('POST', P + '/move', { cell: i, value: sol[i] }); assert.equal(r.won, true); assert.equal((await B.ok('GET', P)).won, false); assert.deepEqual((await A.ok('GET', '/home')).sudoku.score, { won: 1, lost: 0 });
 });
+test('tous les jeux : accès sans les services de la famille', async () => {
+  const E = new C('8.8.8.8'), e = await join2(E, 'Eve', { modules: ['*games'], groups: [fam] }); assert.deepEqual(e.modules, ['sudoku']); await E.no(403, 'GET', '/birthdays'); await E.no(403, 'GET', `/tree/${fam}`); assert.deepEqual(Object.keys(await E.ok('GET', '/home')), ['sudoku']); assert.ok((await E.ok('GET', '/sudoku')).opponents.some(o => o.name === 'Bob'));
+});
 test('solo et suppression de compte', async () => {
+  await B.ok('POST', '/sudoku/solo', { level: 'facile' }); await B.ok('DELETE', '/sudoku/solo'); assert.equal((await B.ok('GET', '/sudoku')).solo, null);
   const s = await B.ok('POST', '/sudoku/solo', { level: 'moyen' }); await B.no(400, 'PUT', '/sudoku/solo', { ...s, grid: '1'.repeat(81) }); assert.equal((await B.ok('PUT', '/sudoku/solo', { ...s, grid: s.solution, seconds: 90 })).record, true);
   await A.no(400, 'DELETE', `/admin/users/${(await A.ok('GET', '/state')).me.id}`); await A.ok('DELETE', `/admin/users/${bob.id}`); await B.no(401, 'GET', '/home');
 });

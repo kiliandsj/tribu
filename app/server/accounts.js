@@ -1,5 +1,5 @@
 import { all, get, run, tx } from './db.js';
-import { Oops, need, str, id, route, modules, token, sha, hashPass, checkPass, validCode, openSession, CLEAR, userModules, userGroups, limit, unlimit, send, kick } from './core.js';
+import { Oops, need, str, id, route, modules, token, sha, hashPass, checkPass, validCode, openSession, CLEAR, userModules, granted, ALL_GAMES, userGroups, limit, unlimit, send, kick } from './core.js';
 
 const APP = process.env.APP_NAME || 'Tribu';
 const hasUsers = () => !!get('SELECT 1 FROM users LIMIT 1');
@@ -11,7 +11,7 @@ const me = u => ({ id: u.id, name: u.name, admin: !!u.is_admin, modules: userMod
 const freeName = (n, except = 0) => need(!get('SELECT 1 FROM users WHERE name_key=? AND id<>?', key(n), except), 409, 'Ce pseudo est déjà pris.');
 const PUB = { public: true };
 
-route('GET', '/api/state', ({ user }) => ({ app: APP, now: Date.now(), setup: !hasUsers(), me: user && me(user), modules: [...modules.values()].map(({ id, name }) => ({ id, name })) }), PUB);
+route('GET', '/api/state', ({ user }) => ({ app: APP, now: Date.now(), setup: !hasUsers(), me: user && me(user), modules: [...modules.values()].map(({ id, name, game }) => ({ id, name, game })) }), PUB);
 
 route('POST', '/api/setup', async ({ body, ip, res }) => {
   limit('setup:' + ip, 10, 15); limit('setup', 40, 60);
@@ -75,13 +75,13 @@ route('GET', '/api/home', ({ user }) => Object.fromEntries(userModules(user).map
 
 // ---- Administration ----
 const admin = (m, p, f) => route(m, p, f, { admin: true });
-const cleanModules = l => [...new Set(Array.isArray(l) ? l : [])].filter(m => modules.has(m));
+const cleanModules = l => [...new Set(Array.isArray(l) ? l : [])].filter(m => modules.has(m) || m === ALL_GAMES);
 const cleanGroups = l => (Array.isArray(l) ? l : []).map(id).filter(g => get('SELECT 1 FROM groups WHERE id=?', g));
 const newLink = (kind, days, o = {}) => { const t = token(); run('INSERT INTO links VALUES(?,?,?,?,?,?,?)', sha(t), kind, o.user ?? null, o.label ?? '', JSON.stringify(o.modules ?? []), JSON.stringify(o.groups ?? []), Date.now() + days * 864e5); return { token: t, days }; };
 const other = (uid, u) => { const t = get('SELECT * FROM users WHERE id=?', id(uid)); need(t, 404, 'Compte introuvable.'); need(t.id !== u.id, 400, 'Action impossible sur ton propre compte.'); return t; };
 
 admin('GET', '/api/admin', () => ({
-  users: all('SELECT id,name,is_admin,disabled FROM users ORDER BY is_admin DESC, name').map(u => ({ ...u, modules: userModules(u), groups: all('SELECT group_id AS id, can_edit FROM members WHERE user_id=?', u.id) })),
+  users: all('SELECT id,name,is_admin,disabled FROM users ORDER BY is_admin DESC, name').map(u => ({ ...u, modules: userModules(u), granted: granted(u), groups: all('SELECT group_id AS id, can_edit FROM members WHERE user_id=?', u.id) })),
   groups: all('SELECT g.*, (SELECT count(*) FROM persons p WHERE p.group_id=g.id) AS persons FROM groups g ORDER BY name'),
   invites: all(`SELECT hash,label,expires FROM links WHERE kind='invite' AND expires>? ORDER BY expires`, Date.now()),
 }));

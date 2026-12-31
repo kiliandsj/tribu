@@ -21,8 +21,9 @@ export function route(method, path, fn, opts = {}) {
   const keys = []; const re = new RegExp('^' + path.replace(/:(\w+)/g, (_, k) => (keys.push(k), '([^/]+)')) + '$');
   routes.push({ method, re, keys, fn, ...opts });
 }
-export function defineModule({ id, name, home }) {
-  modules.set(id, { id, name, home });
+// game: true range le module dans l'espace Jeux.
+export function defineModule({ id, name, home, game = false }) {
+  modules.set(id, { id, name, home, game });
   return (method, path, fn) => route(method, path, fn, { module: id });
 }
 
@@ -57,7 +58,9 @@ export function userFrom(req) {
 }
 
 // ---- Droits ----
-export const userModules = u => u.is_admin ? [...modules.keys()] : all('SELECT module FROM user_modules WHERE user_id=?', u.id).map(r => r.module).filter(m => modules.has(m));
+export const ALL_GAMES = '*games'; // accès à tous les jeux, y compris ceux ajoutés plus tard
+export const granted = u => all('SELECT module FROM user_modules WHERE user_id=?', u.id).map(r => r.module);
+export const userModules = u => { if (u.is_admin) return [...modules.keys()]; const g = granted(u); return [...modules.values()].filter(m => g.includes(m.id) || (m.game && g.includes(ALL_GAMES))).map(m => m.id); };
 export const userGroups = u => u.is_admin
   ? all('SELECT id, name, 1 AS can_edit FROM groups ORDER BY name')
   : all('SELECT g.id, g.name, m.can_edit FROM groups g JOIN members m ON m.group_id=g.id WHERE m.user_id=? ORDER BY g.name', u.id);

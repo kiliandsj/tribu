@@ -45,7 +45,7 @@ const opponents = u => {
 const score = uid => { const r = get(`SELECT count(*) n, coalesce(sum(winner=?),0) w FROM battles WHERE state='ended' AND winner IS NOT NULL AND (p1=? OR p2=?)`, uid, uid, uid); return { won: r.w, lost: r.n - r.w }; };
 const soloOf = u => { const s = get('SELECT * FROM solo WHERE user_id=?', u.id); return s ? { level: s.level, puzzle: s.puzzle, solution: s.solution, updated: s.updated, ...JSON.parse(s.state) } : null; };
 
-const S = defineModule({ id: 'sudoku', name: 'Sudoku', home: u => { const s = soloOf(u); return { solo: s && { level: s.level, puzzle: s.puzzle, grid: s.grid, seconds: s.seconds }, battles: open(u), score: score(u.id) }; } });
+const S = defineModule({ id: 'sudoku', name: 'Sudoku', game: true, home: u => { const s = soloOf(u); return { solo: s && { level: s.level, puzzle: s.puzzle, grid: s.grid, seconds: s.seconds }, battles: open(u), score: score(u.id) }; } });
 S('GET', '/api/sudoku', ({ user }) => ({
   solo: soloOf(user), battles: open(user), score: score(user.id),
   opponents: opponents(user).map(o => { const r = get(`SELECT coalesce(sum(winner=?),0) w, coalesce(sum(winner=?),0) l FROM battles WHERE state='ended' AND ((p1=? AND p2=?) OR (p1=? AND p2=?))`, user.id, o.id, user.id, o.id, o.id, user.id); return { id: o.id, name: o.name, online: online(o.id), won: r.w, lost: r.l }; }),
@@ -56,6 +56,7 @@ S('POST', '/api/sudoku/solo', ({ user, body }) => {
   run('INSERT OR REPLACE INTO solo VALUES(?,?,?,?,?,?)', user.id, body.level, p.puzzle, p.solution, JSON.stringify(state), Date.now());
   return soloOf(user);
 });
+S('DELETE', '/api/sudoku/solo', ({ user }) => { run('DELETE FROM solo WHERE user_id=?', user.id); return { ok: true }; });
 const count = (v, max) => Math.min(max, Math.max(0, Math.floor(Number(v) || 0)));
 S('PUT', '/api/sudoku/solo', ({ user, body }) => {
   const s = get('SELECT * FROM solo WHERE user_id=?', user.id);
