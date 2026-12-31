@@ -44,6 +44,6 @@ G('POST', '/api/geo/finish', ({ user, body }) => {
     const again = num('SELECT count(*) n FROM geo_games WHERE user_id=? AND quiz=? AND mode=? AND day=?', user.id, q.id, m.id, today()) >= AGAIN;
     run('DELETE FROM geo_run WHERE user_id=?', user.id); run('INSERT INTO geo_games(user_id,quiz,mode,points,errors,seconds,day,at,missed) VALUES(?,?,?,?,?,?,?,?,?)', user.id, q.id, m.id, points, errors, seconds, today(), now, ids.filter((_, i) => tries[i]).map(i => MAP[q.layer][i].n).join(', '));
     const gain = award(user.id, 'geo', `${q.name}, ${m.name.toLowerCase()}`, [[q.name, q.xp], [m.name, x - q.xp], ['Erreurs', -x * (1 - part)], ['Carte rejouée', again ? -x * part / 2 : 0]]);
-    return { points, max: 100 * ids.length, errors, seconds, record: !old || points > old.points || (points === old.points && seconds < old.seconds), first: !old, gain, board: boardOf(user, q.id, m.id) };
+    return { points, max: 100 * ids.length, errors, seconds, record: !old || points > old.points || (points === old.points && seconds < old.seconds), first: !old, best: old ? { points: old.points, seconds: old.seconds } : null, gain, board: boardOf(user, q.id, m.id) };
   });
 });

@@ -1,6 +1,6 @@
 import { h, api, icon, ibtn, act, clock, oops, plural } from '../ui.js';
 import { fullscreen } from '../play.js';
-import { gainCard, gameLevel } from './progress.js';
+import { gainCard, gameLevel, confetti } from './progress.js';
 import { recent } from './history.js';
 import { globeArt } from '../scene.js';
 import { QUIZZES, MODES, POINTS } from '../shared/geo.js';
@@ -58,11 +58,18 @@ async function play(host, ctx) {
   const found = () => (mode.id === 'facile' || drill) && run.ids.slice(0, i).forEach(id => map.label(id, '', quiz.layer === 'dep' ? id : undefined));
   async function finish() {
     over = true; lock = true; map.reset(); map.none('blank'); map.wipe(); map.clear(); map.all('done'); for (const id of run.ids) map.mark(id, 'k' + (miss[id] || 0)); if (quiz.layer === 'reg') run.ids.forEach(id => map.label(id)); bar.style.width = '100%';
-    const wrong = run.ids.filter(id => miss[id]), head = r => h('div.say', { class: 'ok' }, h('b', r ? `${num(r.points)} / ${num(r.max)} points` : wrong.length ? 'Révision terminée' : 'Tout est su'), h('span', r ? [clock(r.seconds), r.errors ? plural(r.errors, 'erreur') : 'sans faute', r.first ? 'premier score enregistré' : r.record && 'nouveau record'].filter(Boolean).join(', ') : 'Une révision ne change pas tes records.'));
-    ask.className = 'ask'; ask.replaceChildren(h('h1', quiz.name), h('div.glegend', [['k0', 'du premier coup'], ['k1', 'après une erreur ou deux'], ['k3', 'raté']].map(([c, t]) => h('span', h('i', { class: c }), t)))); side.replaceChildren(h('p.muted', 'Enregistrement du score…'));
-    let r = null; if (!drill) { const send = async () => { r = await api('POST', '/geo/finish', { key: run.key, misses: miss }); }; try { await send(); } catch (e) { if (dead) return; oops(e); if (e.offline) { side.replaceChildren(h('p', 'Le score n’a pas pu être envoyé.'), h('button.btn.main', { onclick: act(async () => { await finish(); }) }, 'Réessayer')); return; } } } if (dead) return;
-    if (r) time.textContent = clock(r.seconds);
-    side.replaceChildren(head(r), h('p.help', 'Touche la carte pour relire les noms.'), h('div.cbtns', r && gainCard(SELF, r.gain) || '', h('div.row', h('button.btn', { onclick: quit }, 'Retour'), wrong.length > 0 && h('button.btn', { onclick: () => begin({ key: Date.now(), ids: wrong.sort(() => Math.random() - .5) }, true) }, wrong.length > 1 ? `Réviser mes ${wrong.length} ratés` : 'Réviser mon raté'), h('button.btn.main', { onclick: act(async () => begin(await api('POST', '/geo/start', { quiz: quiz.id, mode: mode.id }))) }, 'Rejouer')), r?.board.length > 0 && [h('h3', 'Records'), ranks(r.board)]));
+    const wrong = run.ids.filter(id => miss[id]), again = act(async () => begin(await api('POST', '/geo/start', { quiz: quiz.id, mode: mode.id }))), errs = Object.values(miss).reduce((a, n) => a + Math.min(3, n), 0); time.textContent = '';
+    // En tête, une seule chose à lire : le record s'il y en a un, puis le score.
+    const headline = r => {
+      const gap = r?.best && (r.points - r.best.points ? `${num(r.points - r.best.points)} points de mieux` : `${plural(r.best.seconds - r.seconds, 'seconde')} de mieux`); ask.className = 'ask over';
+      if (drill) { ask.replaceChildren(h('h1', wrong.length ? `Encore ${wrong.length} à revoir` : 'Tout est su'), h('p.muted', 'Une révision ne change pas tes records.')); return; }
+      ask.replaceChildren(...[r?.record && h('div.newrec', !calm && confetti(), icon('trophy'), h('span', r.first ? 'Premier record' : 'Nouveau record', gap && h('small', gap))), h('p.bigscore', h('b', num(total)), ` / ${num(100 * run.ids.length)}`), h('p.muted', [errs ? plural(errs, 'erreur') : 'Sans faute', r && clock(r.seconds), r && !r.record && `record ${num(r.best.points)} en ${clock(r.best.seconds)}`].filter(Boolean).join(', '))].filter(Boolean));
+    };
+    const calm = matchMedia('(prefers-reduced-motion:reduce)').matches; headline(); side.replaceChildren();
+    let r = null; if (!drill) { try { r = await api('POST', '/geo/finish', { key: run.key, misses: miss }); } catch (e) { if (dead) return; oops(e); if (e.offline) { side.replaceChildren(h('p', 'Le score n’a pas pu être envoyé.'), h('button.btn.main', { onclick: act(finish) }, 'Réessayer')); return; } } if (dead) return; if (r) headline(r); }
+    const me = r ? r.board.findIndex(x => x.me) + 1 : 0;
+    side.replaceChildren(h('div.gend', r && gainCard(SELF, r.gain, true), h('div.acts', h('button.btn.main.wide', { onclick: again }, 'Rejouer'), wrong.length > 0 && h('button.btn.wide', { onclick: () => begin({ key: Date.now(), ids: wrong.sort(() => Math.random() - .5) }, true) }, wrong.length > 1 ? `Réviser mes ${wrong.length} erreurs` : 'Réviser mon erreur')),
+      quiz.layer === 'dep' && h('p.help', 'Touche la carte pour lire un nom.'), r?.board.length > 1 && h('details.grank', h('summary', me === 1 ? 'Tu es en tête du classement' : `Tu es ${me}e sur ${r.board.length} au classement`, icon('down')), ranks(r.board))));
   }
   function begin(n, d = false) { timers.forEach(clearTimeout); timers = []; run = n; drill = d; i = 0; miss = {}; total = 0; over = false; t0 = Date.now(); map.none('done'); map.wipe(); map.clear(); map.reset(); if (mode.id === 'expert' && !d) map.all('blank'); question(); }
   const tick = setInterval(() => { if (!over && t0) time.textContent = clock((Date.now() - t0) / 1000); }, 500), stop = () => { dead = true; timers.forEach(clearTimeout); clearInterval(tick); fs.off(); };

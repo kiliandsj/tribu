@@ -35,18 +35,19 @@ export function band(xp) {
 export const gameLevel = (g, xp = 0, link) => { const p = progress(xp); return h(link ? 'a.glevel.big' : 'div.glevel', link ? { href: '#/progression' } : {}, h('span', h('b', `Niveau ${p.level}`), ` ${titleOf(g.titles, p.level)}`), bar(p.part), link && h('small', `${num(p.span - p.into)} XP avant le niveau ${p.level + 1}`)); };
 
 // Gain affiché à la fin d'une partie
-export function gainCard(g, gain) {
+export function gainCard(g, gain, brief) { // brief : le calcul des XP ne s'ouvre qu'au toucher
   if (!gain) return null;
   const a = progress(gain.before.game), b = progress(gain.after.game), up = b.level > a.level, all = [levelOf(gain.before.all), levelOf(gain.after.all)], n = h('b.xpn', '+0 XP');
   const calm = matchMedia('(prefers-reduced-motion:reduce)').matches, t0 = performance.now(), D = calm ? 1 : 700;
   const count = t => { const k = Math.min(1, Math.max(0, (t - t0) / D)); n.textContent = `+${num(gain.xp * (1 - (1 - k) ** 3))} XP`; if (k < 1) requestAnimationFrame(count); }; requestAnimationFrame(count);
   if (gain.rankUp) setTimeout(() => rankSheet(all[1]), calm ? 0 : 900);
   const lines = gain.lines.length > 1 ? gain.lines.map(([l, x]) => `${l} ${x > 0 ? '+' : '−'}${Math.abs(x)}`).join(', ') : '';
-  return h('div.gain', { class: up ? 'up2' : '', role: 'status' }, up && !calm && confetti(), h('div.gtop', n, h('span', up ? h('strong', `Niveau ${b.level} atteint`) : `${g.name}, niveau ${b.level}`)), bar(b.part, up ? 0 : a.part), lines && h('small', lines),
+  const top = [h('div.gtop', n, h('span', up ? h('strong', `Niveau ${b.level} atteint`) : `${g.name}, niveau ${b.level}`)), bar(b.part, up ? 0 : a.part)];
+  return h('div.gain', { class: up ? 'up2' : '', role: 'status' }, up && !calm && confetti(), brief && lines ? h('details', h('summary', top), h('small', lines)) : [top, lines && h('small', lines)],
     up && titleOf(g.titles, b.level) !== titleOf(g.titles, a.level) && h('p', `Nouveau titre : ${titleOf(g.titles, b.level)}`), all[1] > all[0] && !gain.rankUp && h('p', `Niveau général ${all[1]}`),
     gain.badges.map(x => h('div.won', medal(x.icon), h('span', h('b', x.name), h('small', `Succès débloqué, +${x.xp} XP`)))));
 }
-const confetti = () => h('div.confetti', { 'aria-hidden': 'true' }, Array.from({ length: 26 }, (_, i) => h('i', { class: 'k' + i % 5, css: { '--x': ((i * 53) % 100) - 50 + '%', left: (i * 37) % 100 + '%', '--r': (i * 71) % 360 + 'deg', '--w': (i % 7) * 40 + 'ms' } })));
+export const confetti = () => h('div.confetti', { 'aria-hidden': 'true' }, Array.from({ length: 26 }, (_, i) => h('i', { class: 'k' + i % 5, css: { '--x': ((i * 53) % 100) - 50 + '%', left: (i * 37) % 100 + '%', '--r': (i * 71) % 360 + 'deg', '--w': (i % 7) * 40 + 'ms' } })));
 function rankSheet(level) { const r = rankOf(level), d = sheet('Nouveau rang', h('div.newrank', confetti(), rankArt(r), h('h3', RANKS[r][1]), h('p', `Tu atteins le niveau ${level}.${RANKS[r + 1] ? ` Prochain rang, ${RANKS[r + 1][1]}, au niveau ${RANKS[r + 1][0]}.` : ' C’est le rang le plus haut.'}`), h('button.btn.main', { onclick: () => d.close() }, 'Continuer'))); }
 
 // ---- Page Progression ----
