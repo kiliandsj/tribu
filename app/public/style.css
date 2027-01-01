@@ -205,3 +205,5 @@ summary{min-height:44px;align-content:center}.src{display:inline-flex;align-item
 @media(min-width:1360px){.lots{max-width:1400px;grid-template-columns:repeat(auto-fit,minmax(190px,220px))}}
 @media(max-width:480px){.people .item>small{display:none}}
 .say .src{justify-self:center}.cbtns .src,.foot .src{justify-content:center}
+.gf{font-family:Figtree;font-weight:700;fill:#14203a;stroke:#fff;stroke-width:.2em;paint-order:stroke;stroke-linejoin:round;pointer-events:none;scale:var(--k,1)}.gf.tip{font-weight:800}.gf.no{fill:#a81f2b}.gl:has(.tip) .gf:not(.tip){opacity:.18}
+.dark .gf{fill:#fff;stroke:#1c2357}.dark .gf.no{fill:#ffa3a8}

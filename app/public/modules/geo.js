@@ -42,18 +42,32 @@ function buildMap(data, layer, onPick, big) {
   const end = e => { if (!pts.delete(e.pointerId)) return; pinch = null; if (!pts.size && !moved && e.type === 'pointerup') { const id = layer === 'city' ? at(e.clientX, e.clientY).slice(0, 2).map(Math.round) : layer === 'riv' ? nearest(e.clientX, e.clientY) : hit(e.clientX, e.clientY, roots.met); if (id) onPick(id); } }; main.addEventListener('pointerup', end); main.addEventListener('pointercancel', end);
   if (strip) strip.addEventListener('click', e => { const t = e.target.closest('.gtile'); if (!t) return; const id = t.dataset.m === 'pc' ? hit(e.clientX, e.clientY, t) : Object.keys(shapes).find(k => shapes[k][0].m === t.dataset.m); if (id) onPick(id); });
   const cut = n => { const w = n.split(/(?<=[-\s])/), o = ['']; for (const x of w) if ((o.at(-1) + x).length > 12 && o.at(-1)) o.push(x); else o[o.length - 1] += x; return o; };
-  const spots = id => layer === 'city' ? [{ m: 'met', x: items[id].x, y: items[id].y - 95 / v.k }] : shapes[id], put = (...k) => { roots.met.lastChild.append(...k); return k[0]; };
+  const put = (...k) => { roots.met.lastChild.append(...k); return k[0]; };
   const pin = (x, y, c = '') => put(s('g', { class: 'pin ' + c, transform: `translate(${x} ${y})` }, s('g', {}, s('path', { d: 'M0 0C-25-95-110-150-110-235a110 110 0 1 1 220 0C110-150 25-95 0 0z' }), s('circle', { cy: -235, r: 42 })))), dot = (id, c = '') => put(s('g', { class: 'dot ' + c, transform: `translate(${items[id].x} ${items[id].y})` }, s('circle', { r: 34 }))), link = (x, y, id) => put(s('path', { class: 'glink', d: `M${x} ${y}L${items[id].x} ${items[id].y}` }));
-  const label = (id, cls = '', text = items[id].n) => spots(id).map(({ m, x, y }) => { const big = m !== 'met', l = cut(text), z = big ? 130 : layer === 'dep' ? 84 : 98, half = Math.max(...l.map(c => c.length)) * z * .46, X = big ? x : Math.min(met.w - half, Math.max(half, x)), t = s('text', { class: 'gn ' + cls, 'font-size': z, ...(big ? {} : { 'data-z': z }) }, ...l.map((c, i) => s('tspan', { x: big && m !== 'pc' ? data.maps.find(q => q.id === m).w / 2 : X, y: y + (i - (l.length - 1) / 2) * z + z * .35 }, c.trim()))); roots[m].lastChild.append(t); return t; });
+  const shapeLabel = (id, cls = '', text = items[id].n) => shapes[id].map(({ m, x, y }) => { const big = m !== 'met', l = cut(text), z = big ? 130 : layer === 'dep' ? 84 : 98, half = Math.max(...l.map(c => c.length)) * z * .46, X = big ? x : Math.min(met.w - half, Math.max(half, x)), t = s('text', { class: 'gn ' + cls, 'font-size': z, ...(big ? {} : { 'data-z': z }) }, ...l.map((c, i) => s('tspan', { x: big && m !== 'pc' ? data.maps.find(q => q.id === m).w / 2 : X, y: y + (i - (l.length - 1) / 2) * z + z * .35 }, c.trim()))); roots[m].lastChild.append(t); return t; });
+  // Villes et cours d'eau : la place de chaque nom est calculée d'avance (france.json), aucun n'en recouvre un autre.
+  // Une réponse (tip) s'écrit en plus grand, du côté laissé libre par l'épingle.
+  const flatLabel = (id, cls = '', from) => {
+    const it = items[id], tip = cls.includes('tip'), water = layer === 'riv', z = data.sz[layer][big ? 1 : 0] * (tip ? 1.3 : 1), [tx, ty, side] = (big && it.t1) || it.t, x = water ? tx : it.x, y = water ? ty : it.y;
+    const t = s('text', { class: 'gf ' + cls, 'font-size': z, x: water ? 0 : tx, y: water ? z * .35 : ty, 'text-anchor': (!water && !tip && side) || null }, it.n), g = s('g', { transform: `translate(${x} ${y})` }, t); put(g); const w = t.getComputedTextLength();
+    const lo = (v.x - x) * v.k + 20, hi = (v.x + met.w / v.k - x) * v.k - 20, top = (v.y - y) * v.k, low = (v.y + met.h / v.k - y) * v.k, slide = a => Math.max(lo, Math.min(hi - w, a));
+    if (water) t.setAttribute('x', tip ? slide(-w / 2) : -w / 2);
+    else if (tip) {
+      const px = from ? (from[0] - x) * v.k : 0, py = from ? (from[1] - y) * v.k : 1e6, over = (a, b, c, d) => Math.max(0, Math.min(a + w, c + 130) - Math.max(a, c - 130)) * Math.max(0, Math.min(b + z * .25, d + 20) - Math.max(b - z * .85, d - 370));
+      const best = [[60, z * .35], [-60 - w, z * .35], [-w / 2, -70], [-w / 2, z + 50], [60, z + 40], [-60 - w, z + 40], [60, -60], [-60 - w, -60]].map(([a, b], i) => [a, b, over(a, b, px, py) + (a < lo || a + w > hi ? 1e6 : 0) + (b - z < top || b + 20 > low ? 1e6 : 0) + i]).sort((a, b) => a[2] - b[2])[0]; t.setAttribute('x', slide(best[0])); t.setAttribute('y', best[1]);
+    }
+    return [t];
+  };
+  const label = flat ? flatLabel : shapeLabel, see = id => { const { x, y } = items[id], m = 120 / v.k; if (x < v.x + m || x > v.x + met.w / v.k - m || y < v.y + m || y > v.y + met.h / v.k - m) { v = { x: 0, y: 0, k: 1 }; paint(); } };
   paint();
-  return { main, strip, items, label, pin, dot, link, clear: () => { for (const m in roots) roots[m].lastChild.replaceChildren(); }, mark: (id, c, on = true) => shapes[id].forEach(x => { x.p.classList.toggle(c, on); if (on) x.p.parentNode.append(x.p); }), wipe: () => { for (const id in shapes) shapes[id].forEach(x => { x.p.setAttribute('class', css(id)); }); }, reset: () => { v = { x: 0, y: 0, k: 1 }; paint(); }, all: c => { for (const m in roots) roots[m].classList.toggle(c, true); }, none: c => { for (const m in roots) roots[m].classList.remove(c); } };
+  return { main, strip, items, label, see, pin, dot, link, clear: () => { for (const m in roots) roots[m].lastChild.replaceChildren(); }, mark: (id, c, on = true) => shapes[id].forEach(x => { x.p.classList.toggle(c, on); if (on) x.p.parentNode.append(x.p); }), wipe: () => { for (const id in shapes) shapes[id].forEach(x => { x.p.setAttribute('class', css(id)); }); }, reset: () => { v = { x: 0, y: 0, k: 1 }; paint(); }, all: c => { for (const m in roots) roots[m].classList.toggle(c, true); }, none: c => { for (const m in roots) roots[m].classList.remove(c); } };
 }
 
 // Une épingle à la fois : on la pose, on l'ajuste, on valide ; la vraie position et l'écart s'affichent.
 function pinner(map, ok) {
   let here = null, p = null; const button = h('button.btn.main.wide.pinok', { disabled: true, onclick: () => { if (!here) return; const at = here; button.disabled = true; here = null; ok(at); } }, 'Valider');
   return { button, place(at) { if (button.dataset.off) return; here = at; p?.remove(); p = map.pin(...at, 'mine'); button.disabled = false; }, next() { here = p = null; delete button.dataset.off; button.disabled = true; },
-    show(id, km, points, ask) { button.dataset.off = 1; const [, x, y] = /\((\S+) (\S+)\)/.exec(p.getAttribute('transform')); map.link(x, y, id); map.dot(id, km <= NEAR ? 'k0' : km <= FAR ? 'k1' : 'k3'); map.label(id, 'tip'); ask.classList.add(km <= FAR ? 'ok' : 'ko'); ask.querySelector('.gap').replaceChildren(h('b', `${num(km)} km`), ` +${points}`); } };
+    show(id, km, points, ask) { button.dataset.off = 1; const [, x, y] = /\((\S+) (\S+)\)/.exec(p.getAttribute('transform')); map.see(id); map.link(x, y, id); map.dot(id, km <= NEAR ? 'k0' : km <= FAR ? 'k1' : 'k3'); map.label(id, 'tip', [+x, +y]); ask.classList.add(km <= FAR ? 'ok' : 'ko'); ask.querySelector('.gap').replaceChildren(h('b', `${num(km)} km`), ` +${points}`); } };
 }
 const shape = layer => layer === 'dep' ? 'six' : layer === 'reg' ? '' : 'flat';
 
@@ -70,6 +84,7 @@ async function play(host, ctx) {
     later(() => { i++; map.clear(); found(); question(); }, km > FAR ? 2300 : 1500);
   }
   function pick(id) {
+    if (over && quiz.layer === 'riv') return;
     if (over) { map.clear(); map.label(id, 'tip'); side.querySelector('.help')?.replaceChildren(`${map.items[id].n}${quiz.layer === 'dep' ? `, ${id}, ${data.reg[map.items[id].r].n}` : ''}`); return; }
     if (lock) return; const want = run.ids[i], n = miss[want] || 0;
     if (id === want) { lock = true; total += POINTS[n]; map.clear(); found(); map.mark(id, 'k' + n); map.label(id, 'tip'); ask.classList.add('ok'); score.textContent = `${num(total)} pts`; later(() => { i++; map.clear(); found(); question(); }, 750); return; }
@@ -77,9 +92,9 @@ async function play(host, ctx) {
     if (n + 1 < 3) { draw(`Tu as touché : ${map.items[id].n}.`); ask.classList.add('ko'); return; }
     lock = true; draw('La bonne réponse clignote sur la carte.'); map.reset(); map.mark(want, 'k3'); map.mark(want, 'blink'); later(() => map.label(want, 'tip'), 50); later(() => { map.mark(want, 'blink', false); i++; map.clear(); found(); question(); }, 2600);
   }
-  const found = () => (mode.id === 'facile' || drill) && run.ids.slice(0, i).forEach(id => city ? (map.dot(id, 'k0'), run.ids.length <= 20 && map.label(id)) : map.label(id, '', quiz.layer === 'dep' ? id : undefined));
+  const found = () => (mode.id === 'facile' || drill) && run.ids.slice(0, i).forEach(id => city ? (map.dot(id, 'k0'), map.label(id)) : map.label(id, '', quiz.layer === 'dep' ? id : undefined));
   async function finish() {
-    over = true; lock = true; map.reset(); map.none('blank'); map.wipe(); map.clear(); map.all('done'); for (const id of run.ids) if (city) map.dot(id, miss[id] ? 'k3' : 'k0'); else map.mark(id, 'k' + (miss[id] || 0)); if (city) run.ids.filter(id => miss[id]).forEach(id => map.label(id)); if (quiz.layer === 'reg') run.ids.forEach(id => map.label(id)); bar.style.width = '100%';
+    over = true; lock = true; map.reset(); map.none('blank'); map.wipe(); map.clear(); map.all('done'); for (const id of run.ids) if (city) map.dot(id, miss[id] ? 'k3' : 'k0'); else map.mark(id, 'k' + (miss[id] || 0)); if (city || quiz.layer === 'riv') run.ids.forEach(id => map.label(id, miss[id] ? 'no' : '')); if (quiz.layer === 'reg') run.ids.forEach(id => map.label(id)); bar.style.width = '100%';
     const wrong = run.ids.filter(id => miss[id]), again = act(async () => begin(await api('POST', '/geo/start', { quiz: quiz.id, mode: mode.id }))), errs = city ? 0 : Object.values(miss).reduce((a, n) => a + Math.min(3, n), 0); time.textContent = '';
     // En tête, une seule chose à lire : le record s'il y en a un, puis le score.
     const headline = r => {
@@ -91,7 +106,7 @@ async function play(host, ctx) {
     let r = null; if (!drill) { try { r = await api('POST', '/geo/finish', city ? { key: run.key, pins: laid } : { key: run.key, misses: miss }); } catch (e) { if (dead) return; oops(e); if (e.offline) { side.replaceChildren(h('p', 'Le score n’a pas pu être envoyé.'), h('button.btn.main', { onclick: act(finish) }, 'Réessayer')); return; } } if (dead) return; if (r) headline(r); }
     const me = r ? r.board.findIndex(x => x.me) + 1 : 0;
     side.replaceChildren(h('div.gend', r && gainCard(SELF, r.gain, true), h('div.acts', h('button.btn.main.wide', { onclick: again }, 'Rejouer'), wrong.length > 0 && h('button.btn.wide', { onclick: () => begin({ key: Date.now(), ids: wrong.sort(() => Math.random() - .5) }, true) }, city ? `Revoir ${plural(wrong.length, 'ville')}` : wrong.length > 1 ? `Réviser mes ${wrong.length} erreurs` : 'Réviser mon erreur')),
-      (quiz.layer === 'dep' || quiz.layer === 'riv') && h('p.help', 'Touche la carte pour lire un nom.'), r?.board.length > 1 && h('details.grank', h('summary', me === 1 ? 'Tu es en tête du classement' : `Tu es ${me}e sur ${r.board.length} au classement`, icon('down')), ranks(r.board, quiz))));
+      quiz.layer === 'dep' && h('p.help', 'Touche la carte pour lire un nom.'), r?.board.length > 1 && h('details.grank', h('summary', me === 1 ? 'Tu es en tête du classement' : `Tu es ${me}e sur ${r.board.length} au classement`, icon('down')), ranks(r.board, quiz))));
   }
   function begin(n, d = false) { timers.forEach(clearTimeout); timers = []; run = n; drill = d; i = 0; miss = {}; laid = {}; total = 0; over = false; t0 = Date.now(); map.none('done'); map.wipe(); map.clear(); map.reset(); if (mode.id === 'expert' && !d) map.all('blank'); question(); }
   const tick = setInterval(() => { if (!over && t0) time.textContent = clock((Date.now() - t0) / 1000); }, 500), enter = e => { if (city && e.key === 'Enter' && !document.querySelector('dialog') && e.target.tagName !== 'BUTTON') pins.button.click(); }, stop = () => { dead = true; timers.forEach(clearTimeout); clearInterval(tick); document.removeEventListener('keydown', enter); fs.off(); };
