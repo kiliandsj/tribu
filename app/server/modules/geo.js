@@ -51,7 +51,7 @@ const arena = {
 };
 const G = defineModule({ id: 'geo', name: 'Géographie', game: true, badges, rules, history, arena, home: u => ({ played: played(u.id), regions: num(`SELECT max(points) n FROM geo_games WHERE user_id=? AND quiz='reg'`, u.id) }) });
 
-const boardOf = (u, quiz, mode) => { const near = closeTo(u), seen = new Set(); return all('SELECT g.user_id, g.points, g.errors, g.seconds, u.name, u.is_admin FROM geo_games g JOIN users u ON u.id=g.user_id WHERE g.quiz=? AND g.mode=? AND u.disabled=0 ORDER BY g.points DESC, g.seconds, g.id', quiz, mode).filter(r => !seen.has(r.user_id) && seen.add(r.user_id) && near({ id: r.user_id, is_admin: r.is_admin })).slice(0, 20).map(r => ({ name: r.name, me: r.user_id === u.id, points: r.points, errors: r.errors, seconds: r.seconds })); };
+const boardOf = (u, quiz, mode) => { const near = closeTo(u), seen = new Set(); return all('SELECT g.user_id, g.points, g.errors, g.seconds, u.name, u.is_admin FROM geo_games g JOIN users u ON u.id=g.user_id WHERE g.quiz=? AND g.mode=? AND u.disabled=0 AND u.guest=0 ORDER BY g.points DESC, g.seconds, g.id', quiz, mode).filter(r => !seen.has(r.user_id) && seen.add(r.user_id) && near({ id: r.user_id, is_admin: r.is_admin })).slice(0, 20).map(r => ({ name: r.name, me: r.user_id === u.id, points: r.points, errors: r.errors, seconds: r.seconds })); };
 G('GET', '/api/geo', ({ user }) => ({ xp: gameXp(user.id, 'geo'), played: played(user.id), boards: Object.fromEntries(QUIZZES.flatMap(q => MODES.map(m => [q.id + ':' + m.id, boardOf(user, q.id, m.id)]))) }));
 G('POST', '/api/geo/start', ({ user, body }) => {
   const q = QUIZZES.find(q => q.id === body.quiz), m = MODES.find(m => m.id === body.mode); need(q && m, 400, 'Carte inconnue.');

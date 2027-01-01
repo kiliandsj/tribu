@@ -1,3 +1,4 @@
+import { guestCard } from './guest.js';
 import { h, api, form, field, input, sheet, confirmSheet, act, toast, check, plural, icon } from '../ui.js';
 export default async function admin(host, _, ctx) {
   const mods = (await api('GET', '/state')).modules; let d;
@@ -37,11 +38,12 @@ export default async function admin(host, _, ctx) {
       g && h('div.actions', h('button.btn.danger', { onclick: () => { s.close(); confirmSheet(`Supprimer « ${g.name} » ?`, g.persons ? `${plural(g.persons, 'fiche')} (anniversaires et arbre) et leurs notes seront effacées définitivement.` : 'Ce groupe ne contient aucune fiche.', 'Supprimer', async () => { await api('DELETE', '/admin/groups/' + g.id); draw(); }); } }, 'Supprimer le groupe')));
   }
   async function draw() {
-    d = await api('GET', '/admin'); const gname = id => d.groups.find(g => g.id === id)?.name, mname = id => mods.find(m => m.id === id).name;
+    const [, gm] = [d = await api('GET', '/admin'), await api('GET', '/guest/mode')]; const gname = id => d.groups.find(g => g.id === id)?.name, mname = id => mods.find(m => m.id === id).name;
     host.replaceChildren(ctx.page('Gestion', { actions: [h('button.btn.main', { onclick: invite }, icon('plus'), 'Inviter')] },
       h('h2.sec', 'Personnes'), h('div.list.people', d.users.map(u => h('button.item', { onclick: () => user(u) }, h('span.av', u.name[0].toUpperCase()), h('span.grow', h('b', u.name), h('small', u.disabled ? 'Suspendu' : u.is_admin ? 'Compte principal' : [...(u.granted.includes(ALL) ? ['Tous les jeux'] : []), ...u.modules.filter(m => !u.granted.includes(ALL) || !mods.find(x => x.id === m).game).map(mname)].join(', ') || 'Aucun service')), h('small', u.groups.map(g => gname(g.id)).join(', '))))),
       d.invites.length > 0 && [h('h2.sec', 'Invitations en attente'), h('div.list', d.invites.map(i => h('div.item', h('span.grow', h('b', i.label || 'Sans prénom'), h('small', 'Expire le ' + new Date(i.expires).toLocaleDateString('fr-FR'))), h('button.btn', { onclick: act(async () => { await api('DELETE', '/admin/invites/' + i.hash); draw(); }) }, 'Annuler'))))],
-      h('h2.sec', 'Groupes'), h('div.list', d.groups.map(g => h('button.item', { onclick: () => group(g) }, h('span.grow', h('b', g.name)), h('small', plural(g.persons, 'fiche'))))), h('button.btn', { onclick: () => group() }, icon('plus'), 'Nouveau groupe')));
+      h('h2.sec', 'Groupes'), h('div.list', d.groups.map(g => h('button.item', { onclick: () => group(g) }, h('span.grow', h('b', g.name)), h('small', plural(g.persons, 'fiche'))))), h('button.btn', { onclick: () => group() }, icon('plus'), 'Nouveau groupe'),
+      h('h2.sec', 'Invités à la maison'), guestCard(gm, draw)));
   }
   await draw(); return ctx.on('joined', () => { if (!document.querySelector('dialog')) draw().catch(() => {}); });
 }

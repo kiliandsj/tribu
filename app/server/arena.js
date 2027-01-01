@@ -75,6 +75,7 @@ function leave(rid, uid) {
   const m = live(rid); if (m) quitMatch(m, uid); run(`UPDATE arena_seats SET state='out' WHERE room=? AND user_id=?`, rid, uid);
   const l = inside(rid), r = roomRow(rid); if (!l.length) { close(rid); return; } if (r.host === uid) run('UPDATE arena_rooms SET host=? WHERE id=?', (l.find(s => online(s.user_id)) || l[0]).user_id, rid); touch(rid); pingRoom(rid);
 }
+export const leaveArena = uid => { for (const { room } of all(`SELECT room FROM arena_seats s JOIN arena_rooms r ON r.id=s.room WHERE s.user_id=? AND s.state<>'out' AND r.open=1`, uid)) leave(room, uid); };
 function quitMatch(m, uid) { if (m.ended) return; run('UPDATE arena_players SET left_at=? WHERE match=? AND user_id=? AND left_at IS NULL', Date.now(), m.id, uid); check(m); if (!m.ended) pingMatch(m); }
 function invite(r, u, ids) {
   const near = closeTo(u), l = [...new Set((Array.isArray(ids) ? ids : []).map(Number))].filter(x => x !== u.id);
@@ -95,7 +96,7 @@ const A = (method, path, fn) => route(method, path, c => { need(playable(c.user)
 A('GET', '/api/arena', ({ user }) => {
   const r = myRoom(user.id), near = closeTo(user), s = get('SELECT count(*) n, coalesce(sum(place=1 AND beaten>0),0) w, coalesce(sum(beaten),0) b FROM arena_players p JOIN arena_matches m ON m.id=p.match WHERE p.user_id=? AND m.ended IS NOT NULL AND p.left_at IS NULL', user.id);
   return { room: r ? roomView(r, user.id) : null, invites: invitesOf(user.id), stats: { played: s.n, won: s.w, beaten: s.b },
-    people: all('SELECT * FROM users WHERE disabled=0 AND id<>? ORDER BY name', user.id).filter(o => near(o) && playable(o).length).map(o => ({ id: o.id, name: o.name, online: online(o.id) })).sort((a, b) => b.online - a.online) };
+    people: all('SELECT * FROM users WHERE disabled=0 AND id<>? ORDER BY name', user.id).filter(o => near(o) && playable(o).length).map(o => ({ id: o.id, name: o.name, online: online(o.id), guest: o.guest > 0 })).sort((a, b) => b.online - a.online) };
 });
 A('POST', '/api/arena/rooms', ({ user, body }) => {
   const old = myRoom(user.id); if (old) leave(old.id, user.id); const l = playable(user), last = get('SELECT game, choice FROM arena_rooms WHERE host=? ORDER BY id DESC LIMIT 1', user.id), g = last && l.includes(last.game) ? last.game : l.includes('long') ? 'long' : l[0], c = last?.game === g ? last.choice : arenaOf(g).first, now = Date.now();

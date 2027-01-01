@@ -45,16 +45,18 @@ export function validCode(p, admin) {
   return p;
 }
 const DAYS = 180;
-export function openSession(userId) {
+// until et plain : session d'un invité, courte et utilisable en HTTP sur le réseau local.
+export function openSession(userId, { until = Date.now() + DAYS * 864e5, plain = process.env.COOKIE_SECURE === 'false' } = {}) {
   const t = token();
-  run('INSERT INTO sessions VALUES(?,?,?)', sha(t), userId, Date.now() + DAYS * 864e5);
-  return `tribu=${t}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${DAYS * 86400}${process.env.COOKIE_SECURE === 'false' ? '' : '; Secure'}`;
+  run('INSERT INTO sessions VALUES(?,?,?)', sha(t), userId, until);
+  return `tribu=${t}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.floor((until - Date.now()) / 1000)}${plain ? '' : '; Secure'}`;
 }
 export const CLEAR = 'tribu=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0';
-export function userFrom(req) {
+// Chaque porte a ses sessions : un compte n'est jamais reconnu par la porte des invités, ni l'inverse.
+export function userFrom(req, door = 'main') {
   const t = /(?:^|; )tribu=([\w-]+)/.exec(req.headers.cookie || '')?.[1]; if (!t) return null;
   const u = get('SELECT u.*, s.hash AS session FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.hash=? AND s.expires>? AND u.disabled=0', sha(t), Date.now());
-  return u || null;
+  return u && (u.guest > 0) === (door === 'guest') ? u : null;
 }
 
 // ---- Droits ----
@@ -64,8 +66,8 @@ export const userModules = u => { if (u.is_admin) return [...modules.keys()]; co
 export const userGroups = u => u.is_admin
   ? all('SELECT id, name, 1 AS can_edit FROM groups ORDER BY name')
   : all('SELECT g.id, g.name, m.can_edit FROM groups g JOIN members m ON m.group_id=g.id WHERE m.user_id=? ORDER BY g.name', u.id);
-// Les personnes visibles dans un classement : mêmes groupes, plus le compte principal.
-export const closeTo = u => { const mine = new Set(userGroups(u).map(g => g.id)); return o => o.id === u.id || !!u.is_admin || !!o.is_admin || userGroups(o).some(g => mine.has(g.id)); };
+// Les personnes visibles : mêmes groupes, plus le compte principal. Les invités sont visibles de tous pour jouer, et ne voient qu'eux-mêmes.
+export const closeTo = u => { const mine = new Set(userGroups(u).map(g => g.id)); return o => o.id === u.id || o.guest > 0 || !u.guest && (!!u.is_admin || !!o.is_admin || userGroups(o).some(g => mine.has(g.id))); };
 export function inGroup(u, gid) { const g = userGroups(u).find(g => g.id === Number(gid)); need(g, 403, 'Tu ne fais pas partie de ce groupe.'); return g; }
 
 // ---- Limitation des tentatives ----

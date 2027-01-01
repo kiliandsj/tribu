@@ -1,6 +1,6 @@
 # Tribu
 
-Application web auto-hébergée pour la famille et les amis : sudoku, problèmes d'échecs, mot caché, mot le plus long, géographie de la France (régions, départements, fleuves, villes à épingler), parties à plusieurs dans l'Arène, anniversaires partagés et arbre généalogique avec photos et notes. Elle s'installe sur téléphone et tablette, et s'utilise aussi sur PC. Le compte principal choisit les services et les groupes de chaque personne.
+Application web auto-hébergée pour la famille et les amis : sudoku, problèmes d'échecs, mot caché, mot le plus long, le compte est bon, géographie de la France (régions, départements, fleuves, villes à épingler), parties à plusieurs dans l'Arène, anniversaires partagés et arbre généalogique avec photos et notes. Elle s'installe sur téléphone et tablette, et s'utilise aussi sur PC. Le compte principal choisit les services et les groupes de chaque personne.
 
 Node.js et SQLite. Rien à installer : la seule bibliothèque externe, chess.js, est incluse.
 
@@ -24,6 +24,23 @@ Node.js et SQLite. Rien à installer : la seule bibliothèque externe, chess.js,
    Le port 10000 doit porter la mention « tailnet only ». Ne pas utiliser `tailscale funnel` ni de redirection de port : seules les personnes ayant accès au NAS par Tailscale doivent pouvoir ouvrir Tribu.
 4. Ouvrir `https://<nom du NAS>.<tailnet>.ts.net:10000`, saisir le code d'installation et créer le compte principal.
 5. Dans **Gestion**, créer les groupes et inviter. Chaque lien sert une fois et expire après 7 jours.
+
+## Jouer à la maison sans Tailscale (mode invité)
+
+Facultatif. Une deuxième porte, séparée, donne accès aux jeux seulement, sur le réseau de la maison. Elle est éteinte par défaut, s'ouvre depuis **Gestion** avec un QR code et se referme seule après 24 heures ; les profils des invités sont alors effacés. Les comptes, les anniversaires, l'arbre et la gestion n'y existent pas.
+
+1. Le NAS doit avoir une adresse fixe sur le réseau local (réservation DHCP dans la box) : si elle change, le conteneur ne démarre plus.
+2. Dans la stack, ajouter sous `environment` et sous `ports`, avec cette adresse :
+
+   ```yaml
+       GUEST_URL: http://192.168.1.41:8098
+   ```
+   ```yaml
+       - "192.168.1.41:8098:8081"
+   ```
+3. Redéployer. Si un pare-feu est actif sur le NAS, y autoriser le port 8098 depuis le réseau local seulement. Ne créer aucune redirection de port dans la box.
+
+Cette porte est en HTTP : l'application ne s'y installe pas et rien de sensible n'y circule. Le port 8080 du conteneur, lui, ne doit jamais être publié sur le réseau local.
 
 ## Mise à jour
 

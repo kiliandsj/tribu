@@ -8,8 +8,10 @@ services:
     environment:
       APP_NAME: Tribu # nom affiché dans l'application
       TZ: Europe/Paris
+      # GUEST_URL: http://192.168.1.41:8098 # mode invité : adresse du serveur sur le réseau de la maison
     ports:
       - "127.0.0.1:8099:8080" # accessible seulement par Tailscale
+      # - "192.168.1.41:8098:8081" # mode invité : porte réservée aux jeux, sur le réseau de la maison
     volumes:
       - /volume1/docker/tribu/data:/data
       - /volume2/tribu/backups:/backups

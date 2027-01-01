@@ -24,6 +24,7 @@ const P = {
   pause: '<path d="M9 6v12M15 6v12"/>', play: '<path d="M8 5l11 7-11 7z"/>', full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
   target: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="1.500"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>', home: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>',
   users: '<circle cx="9" cy="8" r="3.500"/><path d="M3 20c0-4 2.500-6 6-6s6 2 6 6M16 4.500a3.500 3.500 0 010 7M18 14.500c2 .8 3 2.600 3 5.500"/>',
+  sums: '<path d="M4 7.500h7M7.500 4v7M14 7.500h6M4.800 14.800l5 5M9.800 14.800l-5 5M14 17.300h6"/><path d="M17 14.600v.01M17 20v.01" stroke-width="2.600"/>',
   grid: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9.300h16M4 14.700h16M9.300 4v16M14.700 4v16"/>',
   cake: '<path d="M4 20h16v-6a2 2 0 00-2-2H6a2 2 0 00-2 2zM4 16c2 1.500 3 1.500 4 0 1.500 1.500 2.500 1.500 4 0 1.500 1.500 2.500 1.500 4 0 1 1.500 2 1.500 4 0M12 12V8M12 5.500V4"/>',
   tree: '<rect x="8.500" y="3" width="7" height="5" rx="1.500"/><rect x="3" y="16" width="7" height="5" rx="1.500"/><rect x="14" y="16" width="7" height="5" rx="1.500"/><path d="M12 8v4M6.500 16v-4h11v4"/>',

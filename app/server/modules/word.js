@@ -27,7 +27,7 @@ const done = g => g?.ended ? { solved: !!g.solved, tries: list(g.guesses).length
 // Le dessin des essais des autres n'apparaît qu'une fois sa propre partie finie.
 function board(u) {
   const near = closeTo(u), show = !!game(u.id, today())?.ended;
-  return all('SELECT g.*, u.name, u.is_admin FROM word_games g JOIN users u ON u.id=g.user_id WHERE g.slot=? AND g.ended IS NOT NULL AND u.disabled=0', today()).filter(g => near({ id: g.user_id, is_admin: g.is_admin }))
+  return all('SELECT g.*, u.name, u.is_admin FROM word_games g JOIN users u ON u.id=g.user_id WHERE g.slot=? AND g.ended IS NOT NULL AND u.disabled=0 AND u.guest=0', today()).filter(g => near({ id: g.user_id, is_admin: g.is_admin }))
     .map(g => ({ name: g.name, me: g.user_id === u.id, ...done(g), rows: show ? list(g.guesses).map(w => marks(w, g.word)) : null })).sort((a, b) => b.solved - a.solved || a.tries + a.hints - b.tries - b.hints || a.seconds - b.seconds);
 }
 const view = (g, u) => ({ key: g.started, len: g.word.length, rows: list(g.guesses).map(w => ({ w, m: marks(w, g.word) })), hints: Object.fromEntries(list(g.hints).map(i => [i, g.word[i]])), elapsed: (g.ended || Date.now()) - g.started, done: done(g), word: g.ended ? NICE.get(g.word) || g.word : null, board: g.ended && g.slot !== 'libre' ? board(u) : null });

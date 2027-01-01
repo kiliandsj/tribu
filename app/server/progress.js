@@ -66,7 +66,7 @@ const mine = u => userModules(u).filter(m => modules.get(m).game);
 export const summary = u => ({ xp: total(u.id), week: week(u.id), days: runs(u.id).now, games: Object.fromEntries(mine(u).map(g => [g, gameXp(u.id, g)])) });
 function board(u) {
   const groups = new Set(userGroups(u).map(g => g.id));
-  return all('SELECT * FROM users WHERE disabled=0').filter(o => o.id === u.id || (mine(o).length && (u.is_admin || o.is_admin || userGroups(o).some(g => groups.has(g.id)))))
+  return all('SELECT * FROM users WHERE disabled=0').filter(o => o.id === u.id || (!u.guest && !o.guest && mine(o).length && (u.is_admin || o.is_admin || userGroups(o).some(g => groups.has(g.id)))))
     .map(o => ({ name: o.name, me: o.id === u.id, week: week(o.id), xp: total(o.id) })).filter(o => o.xp || o.me).sort((a, b) => b.week - a.week || b.xp - a.xp);
 }
 route('GET', '/api/progress', ({ user }) => {

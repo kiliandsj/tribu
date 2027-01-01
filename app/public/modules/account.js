@@ -1,6 +1,6 @@
 import { h, api, form, field, input, act, toast } from '../ui.js';
 import { moment, sky, crest } from '../scene.js';
-const gate = (ctx, title, text, ...k) => { const at = moment(); return h('main.scene.gatescene', { class: at.phase + ' ' + at.season }, sky(at), h('div.gateland', crest(0), h('div.gate', h('h1', title), text && h('p', text), ...k))); };
+export const gate = (ctx, title, text, ...k) => { const at = moment(); return h('main.scene.gatescene', { class: at.phase + ' ' + at.season }, sky(at), h('div.gateland', crest(0), h('div.gate', h('h1', title), text && h('p', text), ...k))); };
 const code = (o = {}) => input({ type: 'password', required: true, minlength: 6, maxlength: 100, autocomplete: 'new-password', ...o });
 const twice = (a, b) => { if (a.value !== b.value) throw new Error('Les deux mots de passe ne sont pas identiques.'); };
 

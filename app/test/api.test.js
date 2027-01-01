@@ -1,14 +1,14 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs'; import { DatabaseSync } from 'node:sqlite'; import { readdirSync } from 'node:fs';
 import test from 'node:test'; import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process'; import { mkdtempSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path';
 import { Chess } from '../public/vendor/chess.js';
 import { need, levelOf, progress } from '../public/shared/levels.js';
 import { marks, plain } from '../public/shared/word.js';
 import { generate, rate, countSolutions, LEVELS } from '../public/shared/sudoku.js';
-const PORT = 8123, U = `http://127.0.0.1:${PORT}`; let srv;
-class C { constructor(ip) { this.ip = ip; } async r(m, p, b, h = {}) { const r = await fetch(U + '/api' + p, { method: m, headers: { 'X-Tribu': '1', 'X-Forwarded-For': this.ip, Cookie: this.c || '', ...h }, body: b && JSON.stringify(b) }); const c = r.headers.get('set-cookie'); if (c) this.c = c.split(';')[0]; return { s: r.status, d: await r.json() }; }
+const PORT = 8123, U = `http://127.0.0.1:${PORT}`; const DIR = mkdtempSync(join(tmpdir(), 'tribu-')), G = 'http://127.0.0.1:8124'; let srv;
+class C { constructor(ip, base = U) { this.ip = ip; this.base = base; } async r(m, p, b, h = {}) { const r = await fetch(this.base + '/api' + p, { method: m, headers: { 'X-Tribu': '1', 'X-Forwarded-For': this.ip, Cookie: this.c || '', ...h }, body: b && JSON.stringify(b) }); const c = r.headers.get('set-cookie'); if (c) this.c = c.split(';')[0]; return { s: r.status, d: await r.json() }; }
   async ok(...a) { const r = await this.r(...a); assert.equal(r.s, 200, JSON.stringify([a, r.d])); return r.d; } async no(s, ...a) { const r = await this.r(...a); assert.equal(r.s, s, JSON.stringify([a, r.d])); return r.d; } }
-test.before(async () => { srv = spawn('node', ['server/index.js'], { env: { ...process.env, DATA_DIR: mkdtempSync(join(tmpdir(), 'tribu-')), PORT, SETUP_CODE: 'install' }, stdio: ['ignore', 'pipe', 'inherit'] }); for await (const l of srv.stdout) if (String(l).includes('écoute')) break; });
+test.before(async () => { srv = spawn('node', ['server/index.js'], { env: { ...process.env, DATA_DIR: DIR, PORT, SETUP_CODE: 'install', GUEST_PORT: 8124, GUEST_URL: 'http://192.168.1.41:8098' }, stdio: ['ignore', 'pipe', 'inherit'] }); for await (const l of srv.stdout) if (String(l).includes('invités')) break; });
 test.after(() => srv.kill());
 const A = new C('1.1.1.1'), B = new C('2.2.2.2'), D = new C('3.3.3.3'); let fam, amis, bob, dan;
 const join2 = async (c, name, o) => { const l = await A.ok('POST', '/admin/invites', { label: name, ...o }); await c.ok('POST', '/link/use', { token: l.token, name, code: '482913' }); await c.no(404, 'POST', '/link/use', { token: l.token, name: 'x', code: '482913' }); return (await c.ok('GET', '/state')).me; };
@@ -49,7 +49,7 @@ test('arbre : liens, cycles, notes, date partagée', async () => {
   await A.no(409, 'DELETE', '/birthdays/' + m); await A.ok('POST', '/tree/unlink', { type: 'parent', a: m, b: pa }); await A.ok('DELETE', '/tree/persons/' + pa); assert.equal((await A.ok('GET', `/tree/${fam}`)).couples.length, 0);
 });
 // Une personne n'est « présente » dans l'Arène que si son application est ouverte (flux d'évènements).
-const open = async c => { const ac = new AbortController(), r = await fetch(U + '/api/events', { headers: { Cookie: c.c }, signal: ac.signal }); (async () => { try { for await (const _ of r.body); } catch { /* fermé */ } })(); return () => ac.abort(); };
+const open = async c => { const ac = new AbortController(), r = await fetch(c.base + '/api/events', { headers: { Cookie: c.c }, signal: ac.signal }); (async () => { try { for await (const _ of r.body); } catch { /* fermé */ } })(); return () => ac.abort(); };
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const play = (c, m, b) => c.ok('POST', `/arena/match/${m}/play`, b);
 test('arène : salon, sudoku à deux, pénalité, victoire, départ', async () => {
@@ -63,7 +63,7 @@ test('arène : salon, sudoku à deux, pénalité, victoire, départ', async () =
   const g = (await A.ok('GET', '/arena')); assert.equal(g.room.seats.find(s => s.me).points, 1); assert.deepEqual(g.stats, { played: 1, won: 1, beaten: 1 }); assert.equal((await A.ok('GET', '/history/sudoku/0')).list[0].title, 'Arène, contre Bob'); await A.ok('POST', R + 'leave'); assert.equal((await B.ok('GET', '/arena')).room.mine, true); await B.ok('POST', R + 'leave'); assert.equal((await B.ok('GET', '/arena')).room, null); await A.no(409, 'POST', R + 'join'); shut.forEach(f => f());
 });
 test('tous les jeux : accès sans les services de la famille', async () => {
-  const E = new C('8.8.8.8'), e = await join2(E, 'Eve', { modules: ['*games'], groups: [fam] }); assert.deepEqual(e.modules, ['sudoku', 'chess', 'word', 'geo', 'long']); await E.no(403, 'GET', '/birthdays'); await E.no(403, 'GET', `/tree/${fam}`); assert.deepEqual(Object.keys(await E.ok('GET', '/home')), ['sudoku', 'chess', 'word', 'geo', 'long', 'xp', 'arena']); assert.ok((await E.ok('GET', '/arena')).people.some(o => o.name === 'Bob'));
+  const E = new C('8.8.8.8'), e = await join2(E, 'Eve', { modules: ['*games'], groups: [fam] }); assert.deepEqual(e.modules, ['sudoku', 'chess', 'word', 'geo', 'long', 'count']); await E.no(403, 'GET', '/birthdays'); await E.no(403, 'GET', `/tree/${fam}`); assert.deepEqual(Object.keys(await E.ok('GET', '/home')), ['sudoku', 'chess', 'word', 'geo', 'long', 'count', 'xp', 'arena']); assert.ok((await E.ok('GET', '/arena')).people.some(o => o.name === 'Bob'));
 });
 test('échecs : problème du jour jugé par le serveur, jeu libre et niveau', async () => {
   const E = new C('8.8.4.4'); await E.ok('POST', '/login', { name: 'Eve', code: '482913' }); await B.no(403, 'GET', '/chess');
@@ -134,3 +134,35 @@ test('solo et suppression de compte', async () => {
   await A.no(400, 'DELETE', `/admin/users/${(await A.ok('GET', '/state')).me.id}`); await A.ok('DELETE', `/admin/users/${bob.id}`); await B.no(401, 'GET', '/home');
 });
 test('niveaux : courbe', () => { assert.equal(need(1), 0); assert.equal(need(2), 100); for (let n = 1; n < 120; n++) { assert.equal(levelOf(need(n)), n); assert.equal(levelOf(need(n + 1) - 1), n); assert.equal(progress(need(n)).part, 0); } });
+
+test('le compte est bon : calculs vérifiés, compte du jour, série', async () => {
+  const lines = readFileSync(new URL('../server/data/comptes.txt', import.meta.url), 'utf8').trim().split('\n'), sol = v => lines.find(l => l.startsWith(v.tiles.join(' ') + '|' + v.target + '|')).split('|')[2].split(' ');
+  let v = await A.ok('POST', '/count/jour', {}); assert.equal(v.phase, 'play'); assert.equal(v.results.length, 0); const go = (s, r = v.round) => A.ok('POST', `/count/solo/${v.id}/try`, { steps: s, round: r }), [a, b] = [...v.tiles].sort((x, y) => x - y);
+  for (const bad of [['999+1'], [`${a}-${b}`], [`${a}+${a}`, `${a}+${a}`, `${a}+${a}`], ['a+b'], 'x', Array(6).fill('1+1')]) assert.ok((await go(bad)).refused, JSON.stringify(bad));
+  v = await go(sol(v)); assert.equal(v.phase, 'over'); assert.equal(v.points, 10); assert.ok(v.gain); const again = await A.ok('POST', '/count/jour', {}); assert.equal(again.phase, 'over'); assert.ok(!again.gain);
+  v = await A.ok('POST', '/count/serie', {}); for (let i = 0; i < 5; i++) { v = await go(sol(v)); assert.equal(v.phase, 'recap'); v = await A.ok('POST', `/count/solo/${v.id}/next`, { round: v.round }); if (i < 4) assert.equal(v.round, i + 1); } assert.equal(v.phase, 'over'); assert.ok(v.gain); assert.equal(v.points, 50); assert.equal(v.max, 50);
+  const h = await A.ok('GET', '/count'); assert.equal(h.exact, 6); assert.equal(h.daily.points, 10); await D.no(403, 'GET', '/count');
+});
+test('mode invité : porte à part, réservée aux jeux, tout s’efface', async () => {
+  const P = new C('7.7.7.7', G), Q = new C('7.7.7.8', G), R = new C('7.7.7.9', G); await P.no(403, 'GET', '/state'); assert.equal((await fetch(G + '/')).status, 403); await D.no(403, 'POST', '/guest/mode', {}); await D.no(403, 'GET', '/guest/mode');
+  const m = await A.ok('POST', '/guest/mode', {}), code = m.on.code; assert.match(code, /^\d{6}$/); await new C('8').no(404, 'POST', '/guest', { code, name: 'X' }); // jamais par la porte principale
+  const page = await fetch(G + '/'); assert.equal(page.status, 200); assert.equal(page.headers.get('strict-transport-security'), null);
+  await P.no(403, 'POST', '/guest', { code: code === '111111' ? '222222' : '111111', name: 'Paul' }); await P.ok('POST', '/guest', { code, name: 'Paul' }); await Q.ok('POST', '/guest', { code: code.slice(0, 3) + ' ' + code.slice(3), name: 'Paul' }); await R.ok('POST', '/guest', { code, name: 'Kil' });
+  const me = (await P.ok('GET', '/state')).me, two = (await Q.ok('GET', '/state')).me; assert.ok(me.guest); assert.ok(!me.admin); assert.deepEqual(me.groups, []); assert.equal(two.name, 'Paul 2'); assert.equal((await R.ok('GET', '/state')).me.name, 'Kil 2'); assert.ok(!me.modules.includes('birthdays') && !me.modules.includes('tree') && me.modules.includes('count'));
+  // Rien d'autre que les jeux
+  for (const [k, p, b] of [['POST', '/login', { name: 'Kil', code: 'motdepasse-long' }], ['POST', '/setup', { setup: 'install' }], ['POST', '/link/check', { token: 'x' }], ['POST', '/link/use', { token: 'x' }], ['PUT', '/me', { name: 'z' }], ['GET', '/admin'], ['GET', '/guest/mode'], ['POST', '/guest/mode'], ['DELETE', '/guest/mode'], ['GET', '/birthdays'], ['GET', `/tree/${fam}`], ['GET', '/people/1/photo/1'], ['POST', '/logout'], ['POST', '/admin/invites', {}]]) await P.no(404, k, p, b);
+  // Un compte n'existe pas par la porte locale, un invité n'existe pas par la principale
+  const AG = new C('1.1.1.1', G); AG.c = A.c; assert.equal((await AG.ok('GET', '/state')).me, null); await AG.no(404, 'GET', '/admin'); await AG.no(401, 'GET', '/home'); const PM = new C('7.7.7.7'); PM.c = P.c; await PM.no(401, 'GET', '/home');
+  for (const p of ['/home', '/progress', '/history/tous/0', '/arena', '/sudoku', '/chess', '/word', '/geo', '/long', '/count']) { const r = await P.r('GET', p); assert.ok([200, 404].includes(r.s), p + r.s); assert.ok(!/"(Bob|Dan|Eve)"/.test(JSON.stringify(r.d)), p); }
+  // Invité dans un salon de la famille ; lui ne voit que les autres invités
+  assert.deepEqual((await P.ok('GET', '/arena')).people.map(p => p.name).sort(), ['Kil 2', 'Paul 2']); const seen = (await A.ok('GET', '/arena')).people.find(p => p.name === 'Paul'); assert.ok(seen.guest);
+  assert.ok(!(await A.ok('GET', '/admin')).users.some(u => /Paul/.test(u.name))); await A.no(404, 'PUT', `/admin/users/${me.id}`, { modules: ['tree'] }); await A.no(404, 'POST', `/admin/users/${me.id}/reset`);
+  const old = (await A.ok('GET', '/arena')).room; if (old) await A.ok('POST', `/arena/rooms/${old.id}/leave`); await A.ok('POST', '/arena/rooms', { people: [me.id] }); const room = (await A.ok('GET', '/arena')).room.id; await P.ok('POST', `/arena/rooms/${room}/join`); await A.ok('POST', `/arena/rooms/${room}/choose`, { game: 'count', choice: '5' });
+  const shut = [await open(A), await open(P)]; const s = await A.ok('POST', `/arena/rooms/${room}/start`), id = s.match?.id ?? s.match ?? s.id; await new Promise(r => setTimeout(r, 5200)); const pa = await A.ok('GET', `/arena/match/${id}`), pb = await P.ok('GET', `/arena/match/${id}`); assert.deepEqual(pa.mine.tiles, pb.mine.tiles); assert.equal(pa.mine.results.length, 0);
+  const t = [...pb.mine.tiles].sort((x, y) => y - x); await P.ok('POST', `/arena/match/${id}/play`, { steps: [`${t[0]}+${t[1]}`], round: 0 }); assert.equal((await P.ok('GET', `/arena/match/${id}`)).mine.mine, t[0] + t[1]); assert.ok(!JSON.stringify(await A.ok('GET', `/arena/match/${id}`)).includes(`"value":"`));
+  const db = new DatabaseSync(join(DIR, readdirSync(DIR).find(f => /\.(db|sqlite)$/.test(f)))); await Q.ok('DELETE', '/guest'); await Q.no(401, 'GET', '/home'); await A.ok('DELETE', `/guest/people/${(await A.ok('GET', '/guest/mode')).guests.find(g => g.name === 'Kil 2').id}`); await R.no(401, 'GET', '/home');
+  await A.ok('DELETE', '/guest/mode'); await P.no(403, 'GET', '/home'); assert.equal(db.prepare('SELECT count(*) n FROM users WHERE guest>0').get().n, 0); assert.equal(db.prepare("SELECT count(*) n FROM users WHERE name LIKE 'Paul%'").get().n, 0);
+  assert.equal(db.prepare('SELECT count(*) n FROM users u JOIN arena_players p ON p.user_id=u.id WHERE u.guest=-1 AND u.disabled=1 AND p.match=?').get(id).n, 1); // la partie de la famille garde une place « Invité »
+  // Passé l'heure, la porte se ferme même si personne ne l'éteint
+  const again = await A.ok('POST', '/guest/mode', {}); assert.equal(again.guests.length, 0); await P.ok('POST', '/guest', { code: again.on.code, name: 'Léa' }); db.prepare('UPDATE guest_mode SET until=1').run(); await P.no(403, 'GET', '/home'); await P.no(403, 'POST', '/guest', { code: again.on.code, name: 'Léa' }); await A.ok('DELETE', '/guest/mode'); db.close(); shut.forEach(f => f());
+});

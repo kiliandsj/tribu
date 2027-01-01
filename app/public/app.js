@@ -5,6 +5,7 @@ import chess from './modules/chess.js';
 import word from './modules/word.js';
 import geo from './modules/geo.js';
 import long from './modules/long.js';
+import count from './modules/count.js';
 import { historyPage } from './modules/history.js';
 import birthdays from './modules/birthdays.js';
 import tree from './modules/tree.js';
@@ -13,9 +14,10 @@ import { arenaPage, onArena } from './modules/arena.js';
 import { progressPage } from './modules/progress.js';
 import * as account from './modules/account.js';
 import admin from './modules/admin.js';
+import { welcome, guestPage } from './modules/guest.js';
 
 // ---- Modules côté interface : ajouter une ligne ici pour un nouveau service ----
-const GAMES = [sudoku, chess, word, geo, long]; // rangés dans l'espace Jeux
+const GAMES = [sudoku, chess, word, geo, long, count]; // rangés dans l'espace Jeux
 const SERVICES = [birthdays, tree]; // chacun a sa colline sur l'accueil
 const MODULES = [...GAMES, ...SERVICES];
 
@@ -48,10 +50,11 @@ async function render() {
   const my = ++turn; cleanup?.(); cleanup = null; document.querySelectorAll('dialog').forEach(d => d.close());
   const [path, ...args] = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
   document.body.className = ''; document.body.style.removeProperty('--c');
+  if (ctx.door === 'guest' && !ctx.me) return root.replaceChildren(welcome(ctx, path === 'invite' && /^\d{6}$/.test(args[0]) ? args[0] : ''));
   if (path === 'rejoindre') return root.replaceChildren(await account.join(ctx, args[0]));
   if (ctx.setup) return root.replaceChildren(account.setup(ctx));
   if (!ctx.me) return root.replaceChildren(account.login(ctx));
-  const m = mods().find(m => m.path === path), view = path === '' ? (games().length && ctx.gamesOnly() ? hub : home) : path === 'jeux' && games().length ? (ctx.gamesOnly() ? null : hub) : path === 'arene' && games().some(g => g.arena) ? arenaPage(games) : path === 'progression' && games().length ? progressPage(games) : path === 'historique' && games().length ? historyPage(games) : path === 'compte' ? account.profile : path === 'gestion' && ctx.me.admin ? admin : m?.render;
+  const m = mods().find(m => m.path === path), view = path === '' ? (games().length && ctx.gamesOnly() ? hub : home) : path === 'jeux' && games().length ? (ctx.gamesOnly() ? null : hub) : path === 'arene' && games().some(g => g.arena) ? arenaPage(games) : path === 'progression' && games().length ? progressPage(games) : path === 'historique' && games().length ? historyPage(games) : path === 'compte' ? ctx.me.guest ? guestPage : account.profile : path === 'gestion' && ctx.me.admin ? admin : m?.render;
   if (!view) return ctx.go('');
   if (m) document.body.style.setProperty('--c', `var(--${m.color})`);
   const host = h('div.host'); root.replaceChildren(...(path && path !== 'jeux' && path !== 'arene' ? [rail(path)] : []), host); scrollTo(0, 0);
@@ -78,12 +81,13 @@ function connect() {
   stream = new EventSource('/api/events');
   stream.onmessage = e => { const d = JSON.parse(e.data); if (d.type === 'access') { boot(); return; } if (d.type === 'arena') onArena(ctx, d); ctx.emit(d.type, d); };
   stream.onopen = () => ctx.emit('resume');
+  if (ctx.door === 'guest') stream.onerror = () => { if (stream.readyState === 2) boot(); }; // mode invité refermé, ou invité retiré
 }
 async function boot() {
   try {
-    const s = await api('GET', '/state'); Object.assign(ctx, { me: s.me, app: s.app, setup: s.setup, offline: false });
+    const s = await api('GET', '/state'); Object.assign(ctx, { me: s.me, app: s.app, setup: s.setup, door: s.door, offline: false });
     if (s.me) store.set('me', { me: s.me, app: s.app }); else { store.del('me'); store.del('home'); }
-  } catch (e) { const c = store.get('me'); if (c) Object.assign(ctx, c, { offline: true }); else { root.replaceChildren(h('main.gate', h('h1', 'Connexion impossible'), h('p', e.message), h('button.btn.main', { onclick: boot }, 'Réessayer'))); return; } }
+  } catch (e) { if (e.status === 403) { store.del('me'); return location.reload(); } const c = store.get('me'); if (c) Object.assign(ctx, c, { offline: true }); else { root.replaceChildren(h('main.gate', h('h1', 'Connexion impossible'), h('p', e.message), h('button.btn.main', { onclick: boot }, 'Réessayer'))); return; } }
   connect(); await render(); if (ctx.offline) toast('Hors ligne : seule ta partie de sudoku en cours est jouable.');
 }
 addEventListener('hashchange', () => render().catch(oops));

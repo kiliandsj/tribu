@@ -18,12 +18,12 @@ export function monument(a) {
 export const arenaPlace = a => a && (a.room?.live ? { text: 'Arène : ta partie t’attend', action: ['Rejoindre', 'arene/partie/' + a.room.live] } : a.invites.length ? { text: `${a.invites[0].host} t’attend dans l’Arène`, action: ['Répondre', 'arene'] } : null);
 
 // ---- Choix des joueurs ----
-function pickPeople(people, label, done) {
+function pickPeople(people, label, done, guest) {
   const on = new Set(), b = h('button.btn.main.wide', { disabled: true, onclick: act(async () => { await done([...on]); d.close(); }) }, label(0));
   const toggle = p => e => { on.has(p.id) ? on.delete(p.id) : on.add(p.id); tell(); }, tell = () => { [...crew.children].forEach((b, i) => b.setAttribute('aria-pressed', String(on.has(people[i].id)))); every.textContent = on.size === people.length ? 'Personne' : 'Tout le monde'; b.disabled = !on.size; b.textContent = label(on.size); };
   const every = h('button.chip.every', { onclick: () => { const all = on.size === people.length; people.forEach(p => all ? on.delete(p.id) : on.add(p.id)); tell(); } }, 'Tout le monde');
-  const crew = h('div.crew.pick', { class: people.length > 8 ? 'many' : '' }, people.map(p => h('button', { 'aria-pressed': 'false', onclick: toggle(p) }, face(p.name, p), h('b', p.name), h('small', p.online ? 'En ligne' : 'Absent'))));
-  const d = sheet('Qui vient ?', people.length > 3 && every, people.length ? crew : h('p', 'Personne à inviter pour l’instant. Il faut partager un groupe avec quelqu’un qui a accès aux jeux.'), people.length > 0 && b); d.classList.add('arenasheet'); return d;
+  const crew = h('div.crew.pick', { class: people.length > 8 ? 'many' : '' }, people.map(p => h('button', { 'aria-pressed': 'false', onclick: toggle(p) }, face(p.name, p), h('b', p.name), h('small', p.guest ? p.online ? 'Invité' : 'Absent' : p.online ? 'En ligne' : 'Absent'))));
+  const d = sheet('Qui vient ?', people.length > 3 && every, people.length ? crew : h('p', guest ? 'Personne d’autre n’est là pour l’instant.' : 'Personne à inviter pour l’instant. Il faut partager un groupe avec quelqu’un qui a accès aux jeux.'), people.length > 0 && b); d.classList.add('arenasheet'); return d;
 }
 
 // ---- Entrée et salon ----
@@ -32,7 +32,7 @@ async function lounge(host, ctx, games) {
   const join = r => act(async () => { await api('POST', `/arena/rooms/${r.id}/join`); await load(); });
   function entry() {
     const inv = d.invites; return page('L’Arène', h('div.amphi', arenaArt(true)), inv.length ? inv.map(r => h('section.call2', h('h2', `${r.host} t’attend`), h('div.row', h('button.btn', { onclick: act(async () => { await api('POST', `/arena/rooms/${r.id}/decline`); await load(); }) }, 'Pas maintenant'), h('button.btn.main', { onclick: join(r) }, 'Entrer')))) : h('p.lead', 'Un salon, tes amis, et vous enchaînez les jeux.'),
-      h('button.btn.wide', { class: inv.length ? '' : 'main', onclick: () => pickPeople(d.people, n => n ? `Inviter ${plural(n, 'personne')}` : 'Choisis au moins une personne', async l => { await api('POST', '/arena/rooms', { people: l }); await load(); }) }, 'Ouvrir un salon'),
+      h('button.btn.wide', { class: inv.length ? '' : 'main', onclick: () => pickPeople(d.people, n => n ? `Inviter ${plural(n, 'personne')}` : 'Choisis au moins une personne', async l => { await api('POST', '/arena/rooms', { people: l }); await load(); }, ctx.me.guest) }, 'Ouvrir un salon'),
       d.stats.played > 0 && h('details.quiet', h('summary', 'Mon palmarès', icon('down')), h('div.figures.three', [[d.stats.played, d.stats.played > 1 ? 'parties' : 'partie'], [d.stats.won, d.stats.won > 1 ? 'victoires' : 'victoire'], [d.stats.beaten, d.stats.beaten > 1 ? 'adversaires battus' : 'adversaire battu']].map(([n, l]) => h('div', h('b', n), h('small', l))))));
   }
   function chooseGame() {
@@ -41,7 +41,7 @@ async function lounge(host, ctx, games) {
   function room() {
     const r = d.room, g = r.games.find(g => g.id === r.game), x = of(r.game), here = r.seats.filter(s => s.state === 'in'), ready = here.filter(s => s.online || s.me).length, scored = r.played > 0, top = Math.max(...here.map(s => s.points));
     const seats = [...r.seats].sort((a, b) => scored ? b.points - a.points : 0);
-    return h('main.page.arenapage', h('header.bar', ibtn('back', 'Quitter le salon', () => confirmSheet('Quitter le salon ?', here.length > 1 ? 'Les autres peuvent continuer sans toi.' : 'Le salon sera fermé.', 'Quitter', async () => { await post('leave'); d.room = null; ctx.go(ctx.gamesOnly() ? '' : 'jeux'); }), 'back'), h('h1', r.mine ? 'Ton salon' : `Salon de ${r.host}`), ibtn('plus', 'Inviter', () => pickPeople(d.people.filter(p => !r.seats.some(s => s.id === p.id)), n => n ? `Inviter ${plural(n, 'personne')}` : 'Choisis au moins une personne', async l => { await post('invite', { people: l }); await load(); }))),
+    return h('main.page.arenapage', h('header.bar', ibtn('back', 'Quitter le salon', () => confirmSheet('Quitter le salon ?', here.length > 1 ? 'Les autres peuvent continuer sans toi.' : 'Le salon sera fermé.', 'Quitter', async () => { await post('leave'); d.room = null; ctx.go(ctx.gamesOnly() ? '' : 'jeux'); }), 'back'), h('h1', r.mine ? 'Ton salon' : `Salon de ${r.host}`), ibtn('plus', 'Inviter', () => pickPeople(d.people.filter(p => !r.seats.some(s => s.id === p.id)), n => n ? `Inviter ${plural(n, 'personne')}` : 'Choisis au moins une personne', async l => { await post('invite', { people: l }); await load(); }, ctx.me.guest))),
       h('div.crew.ring', { class: seats.length > 8 ? 'many' : '' }, seats.map(s => h('div', { class: s.state === 'invited' ? 'soon' : '' }, face(s.name, { online: s.state === 'in' && (s.online || s.me), cls: scored && s.points === top && s.state === 'in' && top ? 'lead' : '' }), h('b', s.me ? 'Toi' : s.name), h('small', s.state === 'invited' ? 'Invité' : !s.online && !s.me ? 'Absent' : scored ? plural(s.points, 'point') : s.host ? 'Hôte' : 'Prêt')))),
       r.match ? h('section.stagecard', h('h2', 'Partie en cours'), r.match.playing ? h('button.btn.main.wide', { onclick: () => ctx.go('arene/partie/' + r.match.id) }, 'Rejoindre') : h('p', 'Tu joueras la prochaine.'))
         : h('section.stagecard', h('div.gamepick', icon(x?.icon || 'dice'), h('span.grow', h('b', x?.name || 'Jeu'), h('small', x?.arena.say || '')), r.mine && h('button.link', { onclick: chooseGame }, 'Changer')),

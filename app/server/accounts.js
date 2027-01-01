@@ -1,6 +1,7 @@
 import { all, get, run, tx } from './db.js';
 import { summary } from './progress.js';
 import { arenaHome } from './arena.js';
+import './guest.js';
 import { Oops, need, str, id, route, modules, token, sha, hashPass, checkPass, validCode, openSession, CLEAR, userModules, granted, ALL_GAMES, userGroups, limit, unlimit, send, kick } from './core.js';
 
 const APP = process.env.APP_NAME || 'Tribu';
@@ -9,11 +10,11 @@ const SETUP = process.env.SETUP_CODE || token().slice(0, 10);
 if (!hasUsers()) console.log(`\n  Première ouverture : code d'installation = ${SETUP}\n`);
 
 const key = n => n.normalize('NFC').toLocaleLowerCase('fr');
-const me = u => ({ id: u.id, name: u.name, admin: !!u.is_admin, modules: userModules(u), groups: userGroups(u) });
+const me = u => ({ id: u.id, name: u.name, admin: !!u.is_admin, guest: u.guest > 0, until: u.guest > 0 ? u.guest : undefined, modules: userModules(u), groups: userGroups(u) });
 const freeName = (n, except = 0) => need(!get('SELECT 1 FROM users WHERE name_key=? AND id<>?', key(n), except), 409, 'Ce pseudo est déjà pris.');
 const PUB = { public: true };
 
-route('GET', '/api/state', ({ user }) => ({ app: APP, now: Date.now(), setup: !hasUsers(), me: user && me(user), modules: [...modules.values()].map(({ id, name, game }) => ({ id, name, game })) }), PUB);
+route('GET', '/api/state', ({ user, door }) => ({ app: APP, now: Date.now(), door, setup: !hasUsers(), me: user && me(user), modules: [...modules.values()].map(({ id, name, game }) => ({ id, name, game })) }), PUB);
 
 route('POST', '/api/setup', async ({ body, ip, res }) => {
   limit('setup:' + ip, 10, 15); limit('setup', 40, 60);
@@ -81,15 +82,15 @@ const admin = (m, p, f) => route(m, p, f, { admin: true });
 const cleanModules = l => [...new Set(Array.isArray(l) ? l : [])].filter(m => modules.has(m) || m === ALL_GAMES);
 const cleanGroups = l => (Array.isArray(l) ? l : []).map(id).filter(g => get('SELECT 1 FROM groups WHERE id=?', g));
 const newLink = (kind, days, o = {}) => { const t = token(); run('INSERT INTO links VALUES(?,?,?,?,?,?,?)', sha(t), kind, o.user ?? null, o.label ?? '', JSON.stringify(o.modules ?? []), JSON.stringify(o.groups ?? []), Date.now() + days * 864e5); return { token: t, days }; };
-const other = (uid, u) => { const t = get('SELECT * FROM users WHERE id=?', id(uid)); need(t, 404, 'Compte introuvable.'); need(t.id !== u.id, 400, 'Action impossible sur ton propre compte.'); return t; };
+const other = (uid, u) => { const t = get('SELECT * FROM users WHERE id=? AND guest=0', id(uid)); need(t, 404, 'Compte introuvable.'); need(t.id !== u.id, 400, 'Action impossible sur ton propre compte.'); return t; };
 
 admin('GET', '/api/admin', () => ({
-  users: all('SELECT id,name,is_admin,disabled FROM users ORDER BY is_admin DESC, name').map(u => ({ ...u, modules: userModules(u), granted: granted(u), groups: all('SELECT group_id AS id, can_edit FROM members WHERE user_id=?', u.id) })),
+  users: all('SELECT id,name,is_admin,disabled FROM users WHERE guest=0 ORDER BY is_admin DESC, name').map(u => ({ ...u, modules: userModules(u), granted: granted(u), groups: all('SELECT group_id AS id, can_edit FROM members WHERE user_id=?', u.id) })),
   groups: all('SELECT g.*, (SELECT count(*) FROM persons p WHERE p.group_id=g.id) AS persons FROM groups g ORDER BY name'),
   invites: all(`SELECT hash,label,expires FROM links WHERE kind='invite' AND expires>? ORDER BY expires`, Date.now()),
 }));
 admin('PUT', '/api/admin/users/:id', ({ p, body, user }) => {
-  const t = get('SELECT * FROM users WHERE id=?', id(p.id)); need(t, 404, 'Compte introuvable.');
+  const t = get('SELECT * FROM users WHERE id=? AND guest=0', id(p.id)); need(t, 404, 'Compte introuvable.');
   if (body.disabled !== undefined) { other(t.id, user); run('UPDATE users SET disabled=? WHERE id=?', body.disabled ? 1 : 0, t.id); if (body.disabled) { run('DELETE FROM sessions WHERE user_id=?', t.id); kick(t.id); } }
   if (body.modules) tx(() => { run('DELETE FROM user_modules WHERE user_id=?', t.id); for (const m of cleanModules(body.modules)) run('INSERT INTO user_modules VALUES(?,?)', t.id, m); });
   if (body.groups) tx(() => { run('DELETE FROM members WHERE user_id=?', t.id); for (const g of body.groups) if (cleanGroups([g.id]).length) run('INSERT OR IGNORE INTO members VALUES(?,?,?)', id(g.id), t.id, g.can_edit ? 1 : 0); });

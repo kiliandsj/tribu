@@ -46,6 +46,7 @@ export const get = (sql, ...a) => st(sql).get(...a);
 export const run = (sql, ...a) => st(sql).run(...a);
 export const exec = sql => db.exec(sql); // tables propres à un module
 export const addColumn = (table, col) => { try { db.exec(`ALTER TABLE ${table} ADD COLUMN ${col}`); } catch (e) { if (!/duplicate column/.test(e.message)) throw e; } };
+addColumn('users', 'guest INTEGER NOT NULL DEFAULT 0'); // mode invité : heure de fin ; -1 pour un invité effacé
 export function tx(fn) { db.exec('BEGIN IMMEDIATE'); try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } }
 
 // Une copie cohérente par jour, 14 conservées.

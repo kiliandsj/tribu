@@ -30,7 +30,7 @@ function days(uid) { let d = today(), n = 0; if (!daily(d, uid)?.solved) d = shi
 const done = d => d?.ended ? { solved: !!d.solved, errors: d.errors, hints: d.hints, seconds: Math.round((d.ended - d.started) / 1000) } : null;
 function board(u) {
   const mine = new Set(userGroups(u).map(g => g.id));
-  return all('SELECT d.*, u.name, u.is_admin FROM chess_daily d JOIN users u ON u.id=d.user_id WHERE d.day=? AND d.solved=1 AND u.disabled=0', today())
+  return all('SELECT d.*, u.name, u.is_admin FROM chess_daily d JOIN users u ON u.id=d.user_id WHERE d.day=? AND d.solved=1 AND u.disabled=0 AND u.guest=0', today())
     .filter(d => d.user_id === u.id || u.is_admin || d.is_admin || userGroups({ id: d.user_id }).some(g => mine.has(g.id)))
     .map(d => ({ name: d.name, me: d.user_id === u.id, ...done(d) })).sort((a, b) => a.errors + a.hints - b.errors - b.hints || a.seconds - b.seconds);
 }
