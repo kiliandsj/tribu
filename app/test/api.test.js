@@ -166,3 +166,10 @@ test('mode invité : porte à part, réservée aux jeux, tout s’efface', async
   // Passé l'heure, la porte se ferme même si personne ne l'éteint
   const again = await A.ok('POST', '/guest/mode', {}); assert.equal(again.guests.length, 0); await P.ok('POST', '/guest', { code: again.on.code, name: 'Léa' }); db.prepare('UPDATE guest_mode SET until=1').run(); await P.no(403, 'GET', '/home'); await P.no(403, 'POST', '/guest', { code: again.on.code, name: 'Léa' }); await A.ok('DELETE', '/guest/mode'); db.close(); shut.forEach(f => f());
 });
+test('ciel : positions comparées à des éphémérides de référence, lieu par personne', async () => {
+  const A2 = await import('../public/shared/astro.js'), M = { Sun: 'soleil', Moon: 'lune', Mercury: 'mercure', Venus: 'venus', Mars: 'mars', Jupiter: 'jupiter', Saturn: 'saturne', Uranus: 'uranus', Neptune: 'neptune', M31: { ra: 10.685, de: 41.269 } };
+  for (const r of JSON.parse(readFileSync(new URL('./ciel-reference.json', import.meta.url)))) for (const k in r.r) { const s = A2.look(M[k], r.t, { lat: r.la, lon: r.lo }); assert.ok(A2.gap({ ra: s.az, de: s.alt }, { ra: r.r[k][1], de: r.r[k][0] }) < .1, k + r.t); }
+  const g = A2.night(Date.UTC(2027, 0, 1, 11), { lat: 47.22, lon: -1.55 }); assert.ok(Math.abs(g.dark - Date.UTC(2027, 0, 1, 18, 18)) < 12e4); assert.ok(A2.events(Date.UTC(2027, 0, 1), { lat: 47.22, lon: -1.55 }).some(e => e.kind === 'soleil' && new Date(e.t).toISOString().startsWith('2027-08-02')));
+  assert.equal((await A.ok('GET', '/sky')).place, null); assert.deepEqual((await A.ok('PUT', '/sky', { name: 'Ici', lat: 47.2184, lon: -1.5536 })).place, { name: 'Ici', lat: 47.22, lon: -1.55 }); await A.no(400, 'PUT', '/sky', { name: 'x', lat: 'a', lon: 0 }); await D.no(403, 'GET', '/sky');
+  const c = JSON.parse(readFileSync(new URL('../public/sky/ciel.json', import.meta.url))); assert.ok(c.objets.length > 140 && c.objets.every(o => o.x && [0, 1, 2].includes(o.f) && o.ra >= 0 && Math.abs(o.de) <= 90));
+});

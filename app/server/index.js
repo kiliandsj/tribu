@@ -14,6 +14,7 @@ import './modules/geo.js';
 import './modules/long.js';
 import './modules/count.js';
 import './modules/people.js';
+import './modules/sky.js';
 import './history.js';
 import { catchUp } from './progress.js';
 

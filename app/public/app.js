@@ -9,6 +9,7 @@ import count from './modules/count.js';
 import { historyPage } from './modules/history.js';
 import birthdays from './modules/birthdays.js';
 import tree from './modules/tree.js';
+import ciel from './modules/sky.js';
 import { gamesHub, gamesPlace } from './modules/games.js';
 import { arenaPage, onArena } from './modules/arena.js';
 import { progressPage } from './modules/progress.js';
@@ -18,7 +19,7 @@ import { welcome, guestPage } from './modules/guest.js';
 
 // ---- Modules côté interface : ajouter une ligne ici pour un nouveau service ----
 const GAMES = [sudoku, chess, word, geo, long, count]; // rangés dans l'espace Jeux
-const SERVICES = [birthdays, tree]; // chacun a sa colline sur l'accueil
+const SERVICES = [birthdays, tree, ciel]; // chacun a sa colline sur l'accueil
 const MODULES = [...GAMES, ...SERVICES];
 
 const root = document.getElementById('app');
@@ -88,7 +89,7 @@ async function boot() {
     const s = await api('GET', '/state'); Object.assign(ctx, { me: s.me, app: s.app, setup: s.setup, door: s.door, offline: false });
     if (s.me) store.set('me', { me: s.me, app: s.app }); else { store.del('me'); store.del('home'); }
   } catch (e) { if (e.status === 403) { store.del('me'); return location.reload(); } const c = store.get('me'); if (c) Object.assign(ctx, c, { offline: true }); else { root.replaceChildren(h('main.gate', h('h1', 'Connexion impossible'), h('p', e.message), h('button.btn.main', { onclick: boot }, 'Réessayer'))); return; } }
-  connect(); await render(); if (ctx.offline) toast('Hors ligne : seule ta partie de sudoku en cours est jouable.');
+  connect(); await render(); if (ctx.offline) toast(`Hors ligne : ${ctx.me.modules.includes('sky') ? 'le ciel et ta partie de sudoku en cours restent disponibles' : 'seule ta partie de sudoku en cours est jouable'}.`);
 }
 addEventListener('hashchange', () => render().catch(oops));
 addEventListener('tribu-out', () => { if (ctx.me) { ctx.me = null; store.del('me'); store.del('home'); stream?.close(); render(); } });
