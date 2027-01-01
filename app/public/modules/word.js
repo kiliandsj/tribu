@@ -1,4 +1,4 @@
-import { h, api, icon, ibtn, act, clock, toast, plural, confirmSheet } from '../ui.js';
+import { h, api, icon, ibtn, act, clock, toast, plural, fold, confirmSheet } from '../ui.js';
 import { fullscreen } from '../play.js';
 import { gainCard, gameLevel } from './progress.js';
 import { recent } from './history.js';
@@ -36,7 +36,7 @@ async function play(host, ctx, slot) {
   function over() {
     const d = g.done; time.textContent = clock(d.seconds);
     side.replaceChildren(answer(g.word, d.solved ? d.tries === 1 ? 'Du premier coup !' : `Trouvé en ${d.tries} essais` : 'Le mot était', d.solved),
-      h('div.cbtns', gainCard(SELF, g.gain) || '', h('div.row', h('button.btn', { onclick: quit }, 'Retour'), h('button.btn.main', { onclick: act(async () => { if (slot === 'jour') { await api('POST', '/word/new', { len: ctx.store.get('word') || 0 }); ctx.go('mots/libre'); } else start(await api('POST', '/word/new', { len: ctx.store.get('word') || 0 })); }) }, slot === 'jour' ? 'Continuer à jouer' : 'Mot suivant')), g.board?.length > 0 && [h('h3', 'Classement du jour'), ranks(g.board)]));
+      h('div.cbtns', gainCard(SELF, g.gain) || '', h('div.row', h('button.btn', { onclick: quit }, 'Retour'), h('button.btn.main', { onclick: act(async () => { if (slot === 'jour') { await api('POST', '/word/new', { len: ctx.store.get('word') || 0 }); ctx.go('mots/libre'); } else start(await api('POST', '/word/new', { len: ctx.store.get('word') || 0 })); }) }, slot === 'jour' ? 'Continuer à jouer' : 'Mot suivant')), g.board?.length > 1 && [h('h3', 'Classement du jour'), fold(ranks(g.board))]));
   }
   function start(n) { wb.clear(); wb.help.textContent = ''; t0 = Date.now() - n.elapsed; side.replaceChildren(wb.help, wb.pad); apply(n); }
   const tick = setInterval(() => { if (g && !g.done) time.textContent = clock((Date.now() - t0) / 1000); }, 500), stop = () => { dead = true; clearInterval(tick); document.removeEventListener('keydown', wb.key); fs.off(); };
@@ -56,14 +56,13 @@ async function lobby(host, ctx) {
   const d = await api('GET', '/word'), t = d.daily, top = Math.max(1, ...d.spread), box = h('div.chips.wrap'); let len = ctx.store.get('word') || 0;
   const chips = () => box.replaceChildren(...[0, ...LENGTHS].map(n => h('button.chip', { 'aria-pressed': String(n === len), onclick: () => { len = n; ctx.store.set('word', n); chips(); } }, n ? `${n} lettres` : 'Au hasard'))); chips();
   const fresh = async () => { await api('POST', '/word/new', { len }); ctx.go('mots/libre'); };
-  host.append(ctx.page('Mot caché', { back: ctx.gamesOnly() ? '' : 'jeux' }, gameLevel(SELF, d.xp, true),
-    h('a.today2', { href: '#/mots/jour' }, h('span.qtile', t?.solved ? icon('check') : '?'), h('span.grow', h('small', new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })), h('b', 'Mot du jour'), h('span', t ? t.solved ? `Trouvé en ${plural(t.tries, 'essai')}` : 'Pas trouvé, à demain' : `${d.len} lettres, le même pour tous`)), h('span.btn.inv', t ? 'Revoir' : d.started ? 'Continuer' : 'Jouer')),
-    d.board.length > 0 && [h('h2.sec', 'Classement du jour'), ranks(d.board)],
-    h('h2.sec', 'À volonté'), h('section.card', d.free && h('button.btn.wide', { onclick: () => ctx.go('mots/libre') }, `Reprendre le mot de ${d.free.len} lettres, ${plural(d.free.tries, 'essai')}`), box, h('button.btn.main.wide', { onclick: act(async () => d.free ? confirmSheet('Commencer un nouveau mot ?', 'Ton mot en cours sera abandonné.', 'Nouveau mot', fresh) : fresh()) }, icon('play'), d.free ? 'Nouveau mot' : 'Jouer')),
-    h('h2.sec', 'Comment jouer'), h('section.card.legend', h('p', `Trouve le mot en ${TRIES} essais. Les accents ne comptent pas.`), [['m2', 'E', 'Bien placée'], ['m1', 'T', 'Dans le mot, mais ailleurs'], ['m0', 'S', 'Absente du mot']].map(([c, l, x]) => h('div.row', h('div.wc', { class: c }, h('span', l)), x))),
+  host.append(ctx.page('Mot caché', { back: ctx.gamesOnly() ? '' : 'jeux', aside: [gameLevel(SELF, d.xp, true), d.board?.length > 1 && [h('h2.sec', 'Classement du jour'), fold(ranks(d.board))],
     d.played > 0 && [h('h2.sec', 'Tes résultats'), h('div.figures.three', [[d.found, d.found > 1 ? 'mots trouvés' : 'mot trouvé'], [Math.round(d.found / d.played * 100) + ' %', 'de réussite'], [d.days, d.days > 1 ? 'jours de suite' : 'jour de suite']].map(([n, l]) => h('div', h('b', n), h('small', l)))),
-      h('section.card.spread', { 'aria-label': 'Nombre de mots trouvés par nombre d’essais' }, d.spread.map((n, i) => h('div', h('span', plural(i + 1, 'essai')), h('i', { css: { width: n / top * 100 + '%' } }), h('b', n))))],
-    recent('word'), h('p.muted', 'Mots tirés de Lexique 3, base ouverte du français.')));
+      h('details.quiet', h('summary', 'En combien d’essais', icon('down')), h('section.card.spread', { 'aria-label': 'Nombre de mots trouvés par nombre d’essais' }, d.spread.map((n, i) => h('div', h('span', plural(i + 1, 'essai')), h('i', { css: { width: n / top * 100 + '%' } }), h('b', n)))))],
+    recent('word'), h('p.muted', 'Mots tirés de Lexique 3, base ouverte du français.')] },
+    h('a.today2', { href: '#/mots/jour' }, h('span.qtile', t?.solved ? icon('check') : '?'), h('span.grow', h('small', new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })), h('b', 'Mot du jour'), h('span', t ? t.solved ? `Trouvé en ${plural(t.tries, 'essai')}` : 'Pas trouvé, à demain' : `${d.len} lettres, le même pour tous`)), h('span.btn.inv', t ? 'Revoir' : d.started ? 'Continuer' : 'Jouer')),
+    h('h2.sec', 'À volonté'), h('section.card', d.free && h('button.btn.wide', { onclick: () => ctx.go('mots/libre') }, `Reprendre le mot de ${d.free.len} lettres, ${plural(d.free.tries, 'essai')}`), box, h('button.btn.main.wide', { onclick: act(async () => d.free ? confirmSheet('Commencer un nouveau mot ?', 'Ton mot en cours sera abandonné.', 'Nouveau mot', fresh) : fresh()) }, icon('play'), d.free ? 'Nouveau mot' : 'Jouer')),
+    h('details.quiet.how', { open: !d.played }, h('summary', 'Comment jouer', icon('down')), h('section.card.legend', h('p', `Trouve le mot en ${TRIES} essais. Les accents ne comptent pas.`), [['m2', 'E', 'Bien placée'], ['m1', 'T', 'Dans le mot, mais ailleurs'], ['m0', 'S', 'Absente du mot']].map(([c, l, x]) => h('div.row', h('div.wc', { class: c }, h('span', l)), x))))));
 }
 export default {
   ...SELF, id: 'word', path: 'mots', icon: 'note', color: 'teal',

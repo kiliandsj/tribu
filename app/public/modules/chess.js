@@ -1,4 +1,4 @@
-import { h, api, icon, ibtn, act, sheet, clock, toast, oops, select, field, plural } from '../ui.js';
+import { h, api, icon, ibtn, act, sheet, clock, toast, oops, select, field, plural, fold } from '../ui.js';
 import { fullscreen } from '../play.js';
 import { gainCard, gameLevel } from './progress.js';
 import { recent } from './history.js';
@@ -81,7 +81,7 @@ const ranks = list => h('ol.ranks', list.map((r, i) => h('li', { class: r.me ? '
 
 const dailyKind = ctx => { let day; const post = (a, d = {}) => api('POST', '/chess/daily' + (a ? '/' + a : ''), { day, ...d }); return {
   title: 'Problème du jour', load: async () => { const r = await post(''); day = r.day; return r; }, hint: async () => (await post('hint')).from, judge: (p, s, u) => post('move', { move: u }), giveUp: () => post('solution'),
-  over(p, g) { const d = p.done; g.tell(d.solved ? (d.errors + d.hints ? 'Résolu' : 'Parfait, sans faute') : 'Ce sera pour demain', d.solved ? `En ${clock(d.seconds)}.` : 'Un nouveau problème t’attend chaque jour.', d.solved ? 'ok' : ''); g.foot.replaceChildren(gainCard(SELF, p.gain) || '', h('div.row', h('button.btn', { onclick: g.quit }, 'Retour'), h('button.btn.main', { onclick: () => ctx.go('echecs/libre') }, 'Continuer à jouer')), tagList(p.tags) || '', p.board?.length > 0 && h('h3', 'Classement du jour'), p.board?.length > 0 && ranks(p.board), source(p)); },
+  over(p, g) { const d = p.done; g.tell(d.solved ? (d.errors + d.hints ? 'Résolu' : 'Parfait, sans faute') : 'Ce sera pour demain', d.solved ? `En ${clock(d.seconds)}.` : 'Un nouveau problème t’attend chaque jour.', d.solved ? 'ok' : ''); g.foot.replaceChildren(gainCard(SELF, p.gain) || '', h('div.row', h('button.btn', { onclick: g.quit }, 'Retour'), h('button.btn.main', { onclick: () => ctx.go('echecs/libre') }, 'Continuer à jouer')), tagList(p.tags) || '', p.board?.length > 1 && h('h3', 'Classement du jour'), p.board?.length > 1 && fold(ranks(p.board)), source(p)); },
 }; };
 const freeKind = (ctx, lv, th) => ({
   title: th !== 'tous' ? THEMES[th] : LEVELS.find(l => l[0] === lv)[1], load: () => api('POST', '/chess/next', { level: lv, theme: th }), hint: async (p, s) => p.moves[s].slice(0, 2),
@@ -95,16 +95,15 @@ const freeKind = (ctx, lv, th) => ({
 
 async function lobby(host, ctx) {
   const [d, counts] = await Promise.all([api('GET', '/chess'), api('GET', '/chess/themes')]), pref = ctx.store.get('chess') || {}; let lv = pref.lv || 'adapte', th = pref.th || 'tous';
-  const enough = t => t === 'tous' || lv === 'adapte' || (counts[t]?.[lv] || 0) >= 5, box = h('div'); if (!enough(th)) th = 'tous';
-  const draw = () => box.replaceChildren(h('div.chips.wrap', LEVELS.map(([k, n]) => h('button.chip', { 'aria-pressed': String(k === lv), onclick: () => { lv = k; if (!enough(th)) th = 'tous'; draw(); } }, k === 'adapte' ? `${n} (${d.rating})` : n))),
+  const enough = t => t === 'tous' || lv === 'adapte' || (counts[t]?.[lv] || 0) >= 5, box = h('div.stack'); if (!enough(th)) th = 'tous';
+  const draw = () => box.replaceChildren(field('Niveau', select(LEVELS.map(([k, n]) => [k, k === 'adapte' ? `${n} (${d.rating})` : n]), lv, { onchange: e => { lv = e.target.value; if (!enough(th)) th = 'tous'; draw(); } })),
     field('Thème', select([['tous', 'Tous les thèmes, sans indication'], ...Object.entries(THEMES).filter(([k]) => enough(k))], th, { onchange: e => { th = e.target.value; } })), h('button.btn.main.wide', { onclick: () => { ctx.store.set('chess', { lv, th }); ctx.go('echecs/libre'); } }, icon('play'), 'Jouer'));
   draw(); const t = d.daily;
-  host.append(ctx.page('Échecs', { back: ctx.gamesOnly() ? '' : 'jeux' }, gameLevel(SELF, d.xp, true),
+  host.append(ctx.page('Échecs', { back: ctx.gamesOnly() ? '' : 'jeux', aside: [gameLevel(SELF, d.xp, true), d.board?.length > 1 && [h('h2.sec', 'Classement du jour'), fold(ranks(d.board))],
+    h('h2.sec', 'Tes résultats'), h('div.figures.three', [[d.rating, 'cote'], [d.solved, 'sans faute'], [d.best, 'meilleure série']].map(([n, l]) => h('div', h('b', n), h('small', l)))),
+    recent('chess'), h('p.muted', 'Les problèmes viennent de vraies parties jouées sur Lichess (domaine public).')] },
     h('a.today2', { href: '#/echecs/jour' }, h('img', { src: '/pieces/wn.svg', alt: '' }), h('span.grow', h('small', new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })), h('b', 'Problème du jour'), h('span', t ? t.solved ? `Résolu en ${clock(t.seconds)}${t.errors + t.hints ? '' : ', sans faute'}` : 'Solution consultée' : `Niveau ${level(d.level)}, le même pour tous`)), h('span.btn.inv', t ? 'Revoir' : 'Résoudre')),
-    d.board.length > 0 && [h('h2.sec', 'Classement du jour'), ranks(d.board)],
-    h('h2.sec', 'À volonté'), h('section.card', box),
-    h('h2.sec', 'Tes résultats'), h('div.figures', [[d.rating, 'cote'], [d.solved, 'sans faute'], [d.best, 'meilleure série'], [d.days, d.days > 1 ? 'jours de suite' : 'jour de suite']].map(([n, l]) => h('div', h('b', n), h('small', l)))),
-    recent('chess'), h('p.muted', 'Les problèmes viennent de vraies parties jouées sur Lichess (domaine public).')));
+    h('h2.sec', 'À volonté'), h('section.card', box)));
 }
 const SELF = { name: 'Échecs', titles: ['Pion', 'Cavalier', 'Fou', 'Tour', 'Dame', 'Roi'] };
 export default {

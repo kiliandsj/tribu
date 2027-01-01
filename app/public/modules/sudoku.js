@@ -127,11 +127,10 @@ async function lobby(host, ctx) {
   async function draw() {
     let d; try { d = await api('GET', '/sudoku'); } catch (e) { const l = ctx.store.get('solo'); if (!e.offline || l?.uid !== ctx.me.id) throw e; d = { solo: l, stats: [] }; }
     const start = l => act(async () => { const go = async () => { ctx.store.del('solo'); await api('POST', '/sudoku/solo', { level: l }); ctx.go('sudoku/partie'); }; if (d.solo) confirmSheet('Commencer une nouvelle grille ?', `Ta partie en cours (niveau ${level(d.solo.level).toLowerCase()}) sera remplacée.`, 'Remplacer', go); else await go(); });
-    host.replaceChildren(ctx.page('Sudoku', { back: ctx.gamesOnly() ? '' : 'jeux' }, d.xp !== undefined && gameLevel(SELF, d.xp, true),
+    host.replaceChildren(ctx.page('Sudoku', { back: ctx.gamesOnly() ? '' : 'jeux', aside: [d.xp !== undefined && gameLevel(SELF, d.xp, true), recent('sudoku')] },
       d.solo && h('div.resume', h('a', { href: '#/sudoku/partie' }, icon('play'), h('span', h('b', 'Reprendre'), h('span', `${level(d.solo.level)}, ${clock(d.solo.seconds)}, ${Math.round(100 * (1 - (d.solo.grid.split('0').length - 1) / (d.solo.puzzle.split('0').length - 1)))} % remplie`))),
         ibtn('trash', 'Supprimer cette partie', () => confirmSheet('Supprimer cette partie ?', 'La grille en cours sera perdue. Tes records ne changent pas.', 'Supprimer', async () => { await api('DELETE', '/sudoku/solo'); ctx.store.del('solo'); await draw(); }))),
-      h('h2.sec', 'Nouvelle grille'), h('div.levels', LEVELS.map((l, i) => { const s = d.stats.find(x => x.level === l.id); return h('button.level', { onclick: start(l.id) }, levelArt(i + 1), h('span', h('b', l.name), h('small', l.desc), h('small.best', s ? `Record ${clock(s.best)}, ${plural(s.played, 'grille')}` : 'Pas encore jouée'))); })),
-      recent('sudoku')));
+      h('h2.sec', 'Nouvelle grille'), h('div.levels', LEVELS.map((l, i) => { const s = d.stats.find(x => x.level === l.id); return h('button.level', { onclick: start(l.id) }, levelArt(i + 1), h('span', h('b', l.name), h('small', l.desc), h('small.best', s ? `Record ${clock(s.best)}` : 'Pas encore jouée'))); }))));
   }
   await draw(); const again = () => draw().catch(() => {}), off = [ctx.on('resume', again)]; return () => off.forEach(f => f());
 }

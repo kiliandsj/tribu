@@ -1,10 +1,10 @@
 // Moteur de sudoku partagé par le serveur (génération, vérification) et le navigateur (indices).
 // Une grille est une chaîne de 81 caractères, « 0 » pour une case vide.
 export const LEVELS = [
-  { id: 'facile', name: 'Facile', desc: 'Candidats uniques, beaucoup d’indices' },
-  { id: 'moyen', name: 'Moyen', desc: 'Paires et candidats verrouillés' },
-  { id: 'difficile', name: 'Difficile', desc: 'Triplets et X-Wing' },
-  { id: 'expert', name: 'Expert', desc: 'Swordfish, XY-Wing et XYZ-Wing' },
+  { id: 'facile', name: 'Facile', desc: 'Pour se détendre' },
+  { id: 'moyen', name: 'Moyen', desc: 'Un peu de réflexion' },
+  { id: 'difficile', name: 'Difficile', desc: 'Les notes deviennent utiles' },
+  { id: 'expert', name: 'Expert', desc: 'Pour les acharnés' },
 ];
 export const ROW = [], COL = [], BOX = [], UNITS = [], PEERS = [];
 for (let i = 0; i < 81; i++) {

@@ -64,13 +64,14 @@ async function render(host, [gArg, pArg], ctx) {
   const remembered = ctx.store.get('tree') || {}, gid = (groups.find(g => g.id === +(gArg || remembered.last)) || groups[0]).id;
   const at = moment(); let data, by, focus = +pArg || remembered[gid], sel = null, view = { x: 0, y: 0, k: 1 }, box = null; const base = `/tree/${gid}`;
   const canvas = h('div.canvas'), port = h('div.port', { tabindex: 0, 'aria-label': 'Arbre, déplaçable au doigt ou à la souris' }, canvas), dock = h('div.dock'), body = h('div.treebody');
-  const apply = () => { canvas.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.k})`; };
+  const apply = () => { canvas.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.k})`; canvas.classList.toggle('far', view.k < .8); };
   const zoom = (f, cx = port.clientWidth / 2, cy = port.clientHeight / 2) => { const k = Math.min(1.8, Math.max(.2, view.k * f)), r = k / view.k; view = { k, x: cx - (cx - view.x) * r, y: cy - (cy - view.y) * r }; apply(); };
   function fit(all) {
-    const w = port.clientWidth - (port.clientWidth < 700 ? 56 : 0), ht = port.clientHeight - dock.offsetHeight - 12; if (!w || !box) return;
+    const low = port.clientHeight < 480 && port.clientWidth > 640, w = port.clientWidth - (low ? 380 : port.clientWidth < 700 ? 0 : 76), ht = port.clientHeight - (low ? 0 : dock.offsetHeight) - 12; // téléphone couché : le volet passe à droite
+    if (!w || !box) return;
     const k = Math.min(1.55, (w - 28) / (box.x2 - box.x1), (ht - 78) / (box.y2 - box.y1));
-    if (all || k >= .6) { const z = Math.max(.2, k); view = { k: z, x: (w - (box.x1 + box.x2) * z) / 2, y: ht - 6 - box.y2 * z }; }
-    else { const z = Math.max(.6, Math.min(.85, k * 1.6)); view = { k: z, x: w / 2, y: Math.min(ht / 2 - H / 2 * z, ht - box.y2 * z - 14 > 0 ? ht - box.y2 * z - 14 : 1e9) }; }
+    if (all || k >= .5) { const z = Math.max(.2, k); view = { k: z, x: (w - (box.x1 + box.x2) * z) / 2, y: ht - 6 - box.y2 * z }; }
+    else { const z = Math.max(.6, Math.min(.85, k * 1.7)); view = { k: z, x: w / 2, y: Math.min(ht - H * z - 70, Math.max(ht * .38, ht - box.y2 * z - 14)) }; }
     apply();
   }
   const leaves = ([x0, y0, x1, y1, x2, y2, x3, y3], n) => [.34, .62].map((t, i) => { const u = 1 - t, q = (a, b, c, d) => u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * c + t * t * t * d, x = q(x0, x1, x2, x3), y = q(y0, y1, y2, y3), side = (i + n) % 2 ? 1 : -1; return `<path class="lf${(i + n) % 3}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${side * 58})" d="M0 0C-6 -7 -5 -16 0 -21C5 -16 6 -7 0 0Z"/>`; }).join('');

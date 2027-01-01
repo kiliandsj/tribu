@@ -1,7 +1,7 @@
 // L'Arène : les parties à plusieurs, communes à tous les jeux. Un salon réunit des joueurs, l'hôte choisit un jeu et lance ;
 // on reste ensemble d'une partie à l'autre, avec un score de soirée (un point par adversaire battu).
 // Un jeu s'y branche avec defineModule({ arena }) : { choices, first, minutes | end(data, start), setup(choix), seat(data),
-//   play(data, joueur, { action, body, now, start }), look(data, joueur, { start, now, over, all }), rate(data, joueur, { start, now, over }), reward(data, joueur) }
+//   play(data, joueur, { action, body, now, start }), look(data, joueur, { start, now, over }), rate(data, joueur, { start, now, over }), reward(data, joueur) }
 //   joueur = { data, done, left } ; rate renvoie { sort: [nombres, le plus grand gagne], value: texte court, note }.
 import { all, get, run, exec, tx } from './db.js';
 import { need, id, route, modules, userModules, closeTo, send, online } from './core.js';
@@ -33,11 +33,12 @@ function standing(m, players, now) { // classement, ex æquo compris ; ceux qui 
 function matchView(m, uid) {
   const now = Date.now(), a = arenaOf(m.game), players = playersOf(m.id), me = players.find(p => p.id === uid), base = { id: m.id, room: m.room, game: m.game, choice: labelOf(m.game, m.choice), now, startAt: m.start_at, until: m.until, endedAt: m.ended };
   if (now < m.start_at && !m.ended) return { ...base, state: 'count', names: players.map(p => p.name), board: [] };
-  const over = !!m.ended, host = get('SELECT host, open FROM arena_rooms WHERE id=?', m.room);
-  return { ...base, state: over ? 'over' : 'play', host: host?.host === uid, open: !!host?.open, done: !!me.done, left: !!me.left, board: standing(m, players, now).map(({ p, r, place, beaten }) => ({ name: p.name, me: p.id === uid, place, beaten, value: r.value, note: r.note || null, done: !!p.done, left: !!p.left })),
-    mine: a.look(m.data, me, { start: m.start_at, now, over, all: players }), gain: over ? gainOf(uid, 'arena:' + m.id) : null };
+  const over = !!m.ended, free = over || !!me.done, host = get('SELECT host, open FROM arena_rooms WHERE id=?', m.room);
+  return { ...base, state: over ? 'over' : 'play', host: host?.host === uid, open: !!host?.open, done: !!me.done, left: !!me.left, // Pendant la partie, rien sur les autres : le classement n'arrive qu'une fois que l'on a fini.
+    board: !free ? [] : standing(m, players, now).map(({ p, r, place, beaten }) => ({ name: p.name, me: p.id === uid, place, beaten, value: r.value, note: r.note || null, done: !!p.done, left: !!p.left })),
+    mine: a.look(m.data, me, { start: m.start_at, now, over }), gain: over ? gainOf(uid, 'arena:' + m.id) : null };
 }
-const pingMatch = m => { for (const { user_id } of all('SELECT user_id FROM arena_players WHERE match=? AND left_at IS NULL', m.id)) if (online(user_id)) send(user_id, 'match', { match: matchView(m, user_id) }); };
+const pingMatch = (m, by) => { for (const { user_id } of all('SELECT user_id FROM arena_players WHERE match=? AND left_at IS NULL AND (? OR done IS NOT NULL OR user_id=?)', m.id, m.ended ? 1 : 0, by || 0)) if (online(user_id)) send(user_id, 'match', { match: matchView(m, user_id) }); };
 function settle(m) {
   if (m.ended) return; const now = Date.now(), a = arenaOf(m.game);
   tx(() => {
@@ -130,6 +131,6 @@ A('POST', '/api/arena/match/:id/:action', ({ user, p, body }) => {
   if (p.action === 'stop') { need(roomRow(m.room).host === user.id, 403, 'Seul l’hôte peut arrêter la partie.'); settle(m); return out(); }
   need(p.action === 'play', 404, 'Action inconnue.'); const row = get('SELECT * FROM arena_players WHERE match=? AND user_id=?', m.id, user.id), me = { data: JSON.parse(row.data), done: row.done, left: row.left_at }; if (now < m.start_at || me.done || me.left) return out();
   const reply = arenaOf(m.game).play(m.data, me, { action: body.action, body, now, start: m.start_at });
-  if (!reply.idle) { run('UPDATE arena_players SET data=?, done=? WHERE match=? AND user_id=?', JSON.stringify(me.data), me.done ? now : null, m.id, user.id); if (me.done) check(m); if (!m.ended) pingMatch(m); }
+  if (!reply.idle) { run('UPDATE arena_players SET data=?, done=? WHERE match=? AND user_id=?', JSON.stringify(me.data), me.done ? now : null, m.id, user.id); if (me.done) check(m); if (!m.ended) pingMatch(m, user.id); }
   return out(reply);
 });

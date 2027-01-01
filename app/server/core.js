@@ -80,17 +80,19 @@ setInterval(() => { const t = Date.now() - 36e5; for (const [k, l] of hits) if (
 
 // ---- Temps réel (Server-Sent Events) ----
 const streams = new Map();
+// Un appareil peut se fermer à tout moment : écrire dans une connexion terminée arrêterait le serveur.
+const push = (r, text) => { if (!r.writableEnded && !r.destroyed) r.write(text); };
 export function subscribe(u, req, res) {
   const set = streams.get(u.id) || new Set(); streams.set(u.id, set);
   if (set.size >= 8) { const old = set.values().next().value; old.end(); set.delete(old); }
   res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
-  res.write('retry: 2000\n\n'); set.add(res);
-  const beat = setInterval(() => res.write(': ok\n\n'), 25000);
-  req.on('close', () => { clearInterval(beat); set.delete(res); if (!set.size) streams.delete(u.id); });
+  res.on('error', () => {}); push(res, 'retry: 2000\n\n'); set.add(res);
+  const beat = setInterval(() => push(res, ': ok\n\n'), 25000);
+  req.on('close', () => { clearInterval(beat); set.delete(res); if (!set.size && streams.get(u.id) === set) streams.delete(u.id); });
 }
 export const online = uid => streams.has(uid);
-export const kick = uid => { for (const r of streams.get(uid) || []) r.end(); };
-export function send(uid, type, data = {}) { for (const r of streams.get(uid) || []) r.write(`data: ${JSON.stringify({ type, ...data })}\n\n`); }
+export const kick = uid => { const l = streams.get(uid) || []; streams.delete(uid); for (const r of l) r.end(); };
+export function send(uid, type, data = {}) { for (const r of streams.get(uid) || []) push(r, `data: ${JSON.stringify({ type, ...data })}\n\n`); }
 export function sendGroup(gid, type, data, except) {
   for (const { id } of all('SELECT user_id AS id FROM members WHERE group_id=? UNION SELECT id FROM users WHERE is_admin=1', gid)) if (id !== except) send(id, type, data);
 }

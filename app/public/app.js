@@ -29,7 +29,8 @@ export const ctx = {
   reload: () => boot(),
   gamesOnly: () => !mods().some(m => SERVICES.includes(m)),
   greet: at => `${at.newYear ? 'Bonne année' : at.hour < 5 || at.hour >= 18 ? 'Bonsoir' : 'Bonjour'} ${ctx.me.name}`,
-  page(title, { back = '', actions = [], cls = '', wide } = {}, ...kids) { // page standard avec barre de titre
+  page(title, { back = '', actions = [], cls = '', wide, aside } = {}, ...kids) { // page standard avec barre de titre ; aside : à droite sur grand écran, à la suite sur téléphone
+    if (aside) { kids = [h('div.cols', h('div.col', ...kids), h('div.col', aside))]; cls += ' two'; }
     return h('main.page', { class: cls + (wide ? ' wide' : '') }, h('header.bar', back !== null && ibtn('back', 'Retour', () => ctx.go(back), 'back'), h('h1', title), ...actions), ...kids);
   },
 };
@@ -40,7 +41,7 @@ const HUB = { id: 'games', name: 'Jeux', path: 'jeux', icon: 'dice', color: 'blu
 const places = () => [...(games().length ? [HUB] : []), ...services()];
 
 function rail(path) {
-  const a = (p, ic, name, color) => h('a', { href: '#/' + p, class: path === p || (p === 'jeux' && GAMES.some(g => g.path === path)) ? 'on' : '', 'aria-current': path === p && 'page', title: name, css: color ? { '--c': `var(--${color})` } : {} }, icon(ic), h('span', name));
+  const a = (p, ic, name, color) => h('a', { href: '#/' + p, class: path === p || (p === 'jeux' && GAMES.some(g => g.path === path)) ? 'on' : '', 'aria-current': path === p && 'page', title: name, css: { '--c': color ? `var(--${color})` : 'var(--mute)' } }, icon(ic), h('span', name));
   return h('nav.rail', { 'aria-label': 'Services' }, a('', 'home', 'Accueil'), (ctx.gamesOnly() ? games() : places()).map(m => a(m.path, m.icon, m.name, m.color)), ctx.me.admin && a('gestion', 'users', 'Gestion'), a('compte', 'gear', 'Mon compte'));
 }
 async function render() {

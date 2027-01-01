@@ -1,5 +1,5 @@
 // Niveaux, rangs, succès : la page Progression et les éléments affichés dans les jeux.
-import { h, api, icon, sheet, plural } from '../ui.js';
+import { h, api, icon, sheet, fold } from '../ui.js';
 import { svg } from '../scene.js';
 import { progress, levelOf, rankOf, titleOf, RANKS } from '../shared/levels.js';
 
@@ -51,19 +51,23 @@ export const confetti = () => h('div.confetti', { 'aria-hidden': 'true' }, Array
 function rankSheet(level) { const r = rankOf(level), d = sheet('Nouveau rang', h('div.newrank', confetti(), rankArt(r), h('h3', RANKS[r][1]), h('p', `Tu atteins le niveau ${level}.${RANKS[r + 1] ? ` Prochain rang, ${RANKS[r + 1][1]}, au niveau ${RANKS[r + 1][0]}.` : ' C’est le rang le plus haut.'}`), h('button.btn.main', { onclick: () => d.close() }, 'Continuer'))); }
 
 // ---- Page Progression ----
-const ago = t => { const d = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 864e5); return d === 0 ? 'Aujourd’hui' : d === 1 ? 'Hier' : new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }); };
 export const progressPage = games => async function render(host, _, ctx) {
   const d = await api('GET', '/progress'), list = games(), p = progress(d.xp), r = rankOf(p.level), next = RANKS[r + 1], name = g => list.find(x => x.id === g)?.name || 'Tous les jeux', got = d.badges.filter(b => b.at).length;
   const road = h('ol.road', RANKS.map(([l, n], i) => h('li', { class: i === r ? 'on' : '', 'aria-current': i === r && 'step' }, rankArt(i, i > r), h('b', n), h('small', `Niveau ${l}`))));
-  host.append(ctx.page('Progression', { back: ctx.gamesOnly() ? '' : 'jeux' },
-    h('section.hero', rankArt(r), h('div.grow', h('h2', RANKS[r][1]), h('p', `Niveau ${p.level}, ${num(d.xp)} XP`), bar(p.part, 0), h('small', `${num(p.span - p.into)} XP avant le niveau ${p.level + 1}${next ? `. Rang ${next[1]} au niveau ${next[0]}` : ''}`))),
-    h('div.figures.three', [[num(d.week), 'XP cette semaine'], [d.days, d.days > 1 ? 'jours de suite' : 'jour de suite'], [`${got}/${d.badges.length}`, 'succès']].map(([n, l]) => h('div', h('b', n), h('small', l)))),
-    h('h2.sec', 'Par jeu'), h('div.pergame', list.map(g => { const q = progress(d.games[g.id] || 0); return h('a.pg', { href: '#/' + g.path, css: { '--c': `var(--${g.color})` } }, h('span.lv', q.level), h('span.grow', h('b', g.name), h('span', titleOf(g.titles, q.level)), bar(q.part), h('small', `${num(q.into)} / ${num(q.span)} XP`))); })),
-    h('h2.sec', 'Cette semaine', h('small', 'Remise à zéro chaque lundi')), h('ol.ranks', d.board.map((o, i) => { const l = levelOf(o.xp); return h('li', { class: o.me ? 'me' : '' }, h('b', i + 1), rankArt(rankOf(l)), h('span.grow', o.me ? 'Toi' : o.name, h('small', `${RANKS[rankOf(l)][1]}, niveau ${l}`)), h('span', `${num(o.week)} XP`)); })),
-    h('h2.sec', 'Les rangs'), road,
-    h('h2.sec', 'Succès', h('small', `${got} sur ${d.badges.length}`)), [...list.map(g => g.id), ''].map(g => { const l = d.badges.filter(b => b.game === g); return l.length > 0 && [h('h3.sub', name(g)), h('div.badges', l.map(b => h('div.badge', { class: b.at ? '' : 'off' }, medal(b.icon, !b.at), h('span', h('b', b.name), h('small', b.desc), !b.at && b.goal > 1 && h('small.count', bar(b.n / b.goal), `${num(b.n)} / ${num(b.goal)}`)), h('em', `+${b.xp}`))))]; }),
-    d.log.length > 0 && [h('h2.sec', 'Derniers gains', h('a.go2', { href: '#/historique' }, 'Historique des parties')), h('ul.list.log', d.log.map(e => h('li.item', h('span.grow', h('b', e.kind === 'badge' ? `Succès : ${e.label}` : e.label), h('small', [e.game && name(e.game), ago(e.at)].filter(Boolean).join(', '))), h('span.go2', `+${num(e.xp)} XP`))))],
-    h('details.card.rules', h('summary', 'Comment gagner des XP'), h('p', 'Les gains sont réglés pour rapporter environ 10 XP par minute dans tous les jeux, pour que personne ne soit avantagé par son jeu préféré. Le niveau d’un jeu compte les XP gagnés dans ce jeu, le niveau général additionne tout.'),
-      list.map(g => [h('h3', g.name), h('dl', d.rules.games[g.id].map(([l, x]) => [h('dt', l), h('dd', typeof x === 'number' ? x + ' XP' : x)]))]), h('h3', 'Chaque jour'), h('dl', h('dt', 'Première partie du jour'), h('dd', `+${d.rules.first} XP`), d.rules.second > 0 && [h('dt', 'Deuxième jeu différent'), h('dd', `+${d.rules.second} XP`)]))));
-  road.scrollLeft = Math.max(0, road.children[r].offsetLeft - road.offsetLeft - road.clientWidth / 2 + 50);
+  const badge = b => h('div.badge', { class: b.at ? '' : 'off' }, medal(b.icon, !b.at), h('span', h('b', b.name), h('small', b.desc), !b.at && b.goal > 1 && h('small.count', bar(b.n / b.goal), `${num(b.n)} / ${num(b.goal)}`)), h('em', `+${b.xp}`));
+  const near = d.badges.filter(b => !b.at).sort((a, b) => b.n / b.goal - a.n / a.goal).slice(0, 3);
+  const panes = { // une question par volet : où j'en suis, et les autres, et que viser
+    moi: () => [h('section.hero', rankArt(r), h('div.grow', h('h2', RANKS[r][1]), h('p', `Niveau ${p.level}`), bar(p.part, 0), h('small', `${num(p.span - p.into)} XP avant le niveau ${p.level + 1}`))),
+      h('div.figures.three', [[num(d.xp), 'XP en tout'], [num(d.week), 'cette semaine'], [d.days, d.days > 1 ? 'jours de suite' : 'jour de suite']].map(([n, l]) => h('div', h('b', n), h('small', l)))),
+      h('h2.sec', 'Par jeu', h('a.go2', { href: '#/historique' }, 'Mes parties')), h('div.pergame', list.map(g => { const q = progress(d.games[g.id] || 0); return h('a.pg', { href: '#/' + g.path, css: { '--c': `var(--${g.color})` } }, h('span.lv', q.level), h('span.grow', h('b', g.name), h('span', titleOf(g.titles, q.level)), bar(q.part))); })),
+      h('details.quiet', { ontoggle: () => { road.scrollLeft = Math.max(0, road.children[r].offsetLeft - road.offsetLeft - road.clientWidth / 2 + 50); } }, h('summary', next ? `Prochain rang : ${next[1]}, au niveau ${next[0]}` : 'Tous les rangs', icon('down')), road),
+      h('details.quiet.rules', h('summary', 'Comment gagner des XP', icon('down')), h('div.card', h('p', 'Environ 10 XP par minute dans tous les jeux, pour que chacun puisse jouer à son préféré.'),
+        list.map(g => h('details', h('summary', g.name), h('dl', d.rules.games[g.id].map(([l, x]) => [h('dt', l), h('dd', typeof x === 'number' ? x + ' XP' : x)])))), h('dl', h('dt', 'Première partie du jour'), h('dd', `+${d.rules.first} XP`), d.rules.second > 0 && [h('dt', 'Deuxième jeu différent'), h('dd', `+${d.rules.second} XP`)])))],
+    tous: () => [h('h2.sec', 'Cette semaine', h('small', 'Remise à zéro chaque lundi')), fold(h('ol.ranks', d.board.map((o, i) => { const l = levelOf(o.xp); return h('li', { class: o.me ? 'me' : '' }, h('b', i + 1), rankArt(rankOf(l)), h('span.grow', o.me ? 'Toi' : o.name, h('small', `${RANKS[rankOf(l)][1]}, niveau ${l}`)), h('span', `${num(o.week)} XP`)); })), 10)],
+    succes: () => [near.length > 0 && [h('h2.sec', 'À ta portée'), h('div.badges', near.map(badge))], h('h2.sec', 'Tous les succès', h('small', `${got} sur ${d.badges.length}`)),
+      [...list.map(g => g.id), ''].map(g => { const l = d.badges.filter(b => b.game === g).sort((a, b) => !!b.at - !!a.at); return l.length > 0 && h('details.shelf', h('summary', h('b', name(g)), h('span', `${l.filter(b => b.at).length} / ${l.length}`), icon('down')), h('div.badges', l.map(badge))); })],
+  };
+  const box = h('div.stack'), tabs = h('div.tabs.three', [['moi', 'Toi'], ['tous', 'Classement'], ['succes', 'Succès']].map(([k, t]) => h('button', { 'data-k': k, onclick: () => show(k) }, t)));
+  function show(k) { for (const b of tabs.children) b.setAttribute('aria-pressed', String(b.dataset.k === k)); box.replaceChildren(...panes[k]().flat(3)); }
+  show('moi'); host.append(ctx.page('Progression', { back: ctx.gamesOnly() ? '' : 'jeux' }, tabs, box));
 };

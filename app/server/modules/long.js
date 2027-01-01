@@ -68,10 +68,10 @@ const arena = {
     const r = body.round, t = start + r * STEP; if (!Number.isInteger(r) || r < 0 || r >= ROUNDS || now < t || now > t + GROUP + LATE) return { idle: true, refused: 'Temps écoulé' };
     const w = clean(body), no = refusal(w, d.draws[r], p.data.w[r]); if (no) return { idle: true, refused: no }; p.data.w[r].push(w); return { ok: w.length };
   },
-  look(d, p, { start, now, over, all }) {
+  look(d, p, { start, now, over }) {
     const round = over ? ROUNDS - 1 : Math.min(ROUNDS - 1, Math.floor((now - start) / STEP)), t = start + round * STEP, play = !over && now < t + GROUP, k = closed(start, now, over);
     return { phase: play ? 'play' : 'recap', round, n: ROUNDS, letters: d.draws[round], until: over ? null : play ? t + GROUP : t + STEP, span: GROUP, words: play ? sorted(p.data.w[round]) : [],
-      results: d.draws.slice(0, k).map((x, i) => ({ letters: x, mine: show(longest(p.data.w[i])), len: longest(p.data.w[i]).length, max: solve(x).len, best: solve(x).best, all: all.filter(o => !o.left || longest(o.data.w[i])).map(o => ({ name: o.name, me: o === p, word: show(longest(o.data.w[i])), len: longest(o.data.w[i]).length })).sort((a, b) => b.len - a.len) })) };
+      results: d.draws.slice(0, k).map((x, i) => ({ letters: x, mine: show(longest(p.data.w[i])), len: longest(p.data.w[i]).length, max: solve(x).len, best: solve(x).best })) };
   },
   rate(d, p, { start, now, over }) { const k = closed(start, now, over), n = tally(p, k), cur = over || k > ROUNDS - 1 ? 0 : longest(p.data.w[k]).length; return { sort: [n], value: String(n), note: over ? 'lettres' : cur ? `mot de ${cur} lettres` : null }; },
   reward: (d, p) => lines('Cinq tirages', XP.arena, tally(p, ROUNDS), d.draws.reduce((s, x) => s + solve(x).len, 0)),

@@ -59,17 +59,16 @@ async function match(host, id, ctx, games) {
   const send = async (a, b) => { const r = await api('POST', `/arena/match/${id}/${a}`, b); apply(r.match); return r.reply; }, load = async () => apply(await api('GET', '/arena/match/' + id));
   function apply(n) { if (dead || (v && n.now < v.now)) return; v = n; skew = n.now - Date.now(); draw().catch(oops); }
   const row = p => h('li', { class: (p.me ? 'me' : '') + (p.left ? ' out' : '') }, h('b', p.left ? '–' : p.place), h('span.grow', p.me ? 'Toi' : p.name, (p.left || p.note) && h('small', p.left ? 'Parti' : p.note)), h('span', p.value));
-  // En jeu, seulement ta place et la personne à battre ; toucher ouvre le classement complet.
-  const strip = h('button.chase', { onclick: () => { const l = h('ol.ranks'), d = sheet('Classement', l, v.host && h('button.btn.wide', { onclick: () => { d.close(); confirmSheet('Terminer la partie ?', 'Elle s’arrête pour tout le monde, avec le classement actuel.', 'Terminer', () => send('stop')); } }, 'Terminer la partie')), fill = () => l.replaceChildren(...v.board.map(row)); fill(); d.addEventListener('close', () => strip.blur()); const t = setInterval(() => d.open ? fill() : clearInterval(t), 1000); } });
-  function drawStrip() { const me = v.board.find(p => p.me), rival = me.place === 1 ? v.board.find(p => !p.me && !p.left) : v.board[0]; strip.replaceChildren(h('b', nth(me.place)), h('span', me.value), rival && h('i'), rival && h('small', `${rival.name} ${rival.value}`)); strip.classList.toggle('first', me.place === 1); }
+  // En jeu, rien sur les autres : chacun est à sa partie. L'hôte garde seulement de quoi l'arrêter.
+  const halt = ibtn('flag', 'Terminer la partie', () => confirmSheet('Terminer la partie ?', 'Elle s’arrête pour tout le monde, avec les scores actuels.', 'Terminer', () => send('stop'))); halt.hidden = true;
   const quit = () => over ? ctx.go('arene') : confirmSheet('Quitter la partie ?', 'Les autres continuent sans toi, et tu termines dernier.', 'Quitter', async () => { await send('leave'); ctx.go('arene'); });
   async function draw() {
     if (v.left && !over) { ctx.go('arene'); return; }
     const phase = v.state === 'play' && v.done ? 'done' : v.state;
     if (phase === 'count' && shown !== phase) { shown = phase; world(true); host.replaceChildren(h('main.page.arenapage.count', h('p.lead', `${games.find(g => g.id === v.game)?.name || ''}, ${v.choice.toLowerCase()}`), go, v.names.length > 6 ? h('p.lead', `${v.names.length} joueurs`) : h('div.crew.ring', v.names.map(n => h('div', face(n), h('b', n === ctx.me.name ? 'Toi' : n)))))); }
     if (v.state === 'play') {
-      if (!ui) { const g = games.find(g => g.id === v.game); if (!g) { ctx.go('arene'); return; } shown = 'open'; ui = {}; world(false); fs = fullscreen(ctx); ui = await g.arena.open({ v, send: b => send('play', b), now, host: () => host }); if (dead) return; main.className = 'game inarena ' + (ui.cls || ''); main.replaceChildren(h('header.gamebar', ibtn('back', 'Quitter la partie', quit), strip, time, fs.button[0]), ...ui.nodes); host.replaceChildren(main); }
-      if (!ui.update) return; ui.update(v.mine, v); drawStrip();
+      if (!ui) { const g = games.find(g => g.id === v.game); if (!g) { ctx.go('arene'); return; } shown = 'open'; ui = {}; world(false); fs = fullscreen(ctx); ui = await g.arena.open({ v, send: b => send('play', b), now, host: () => host }); if (dead) return; main.className = 'game inarena ' + (ui.cls || ''); main.replaceChildren(h('header.gamebar', ibtn('back', 'Quitter la partie', quit), h('div.gt', h('b', g.name)), time, halt, fs.button[0]), ...ui.nodes); host.replaceChildren(main); }
+      if (!ui.update) return; ui.update(v.mine, v); halt.hidden = !v.host;
       if (phase === 'done' && !waiting) { waiting = h('div.resting'); setTimeout(() => !dead && !over && ui.side.replaceChildren(waiting), ui.pause || 0); }
       if (waiting) { const l = v.board.filter(p => !p.done && !p.left); waiting.replaceChildren(h('h2', 'Terminé'), h('p', l.length > 3 ? `${l.length} joueurs n’ont pas fini.` : l.length ? `${names(l.map(p => p.name))} ${l.length > 1 ? 'jouent' : 'joue'} encore.` : 'Calcul du classement…'), h('ol.ranks', v.board.filter((p, i) => i < 5 || p.me).map(row))); }
     }

@@ -1,4 +1,6 @@
 // Petites briques d'interface partagées par tous les modules.
+// « condition && élément » vaut parfois false : le navigateur écrirait le mot « false » à l'écran, on l'ignore partout.
+for (const k of ['append', 'replaceChildren']) { const native = Element.prototype[k]; Element.prototype[k] = function (...l) { return native.apply(this, l.filter(x => x !== null && x !== undefined && x !== false)); }; }
 export function h(tag, props, ...kids) {
   if (props instanceof Node || typeof props !== 'object' || Array.isArray(props) || props === null) { if (props !== null && props !== undefined) kids.unshift(props); props = {}; }
   const [name, ...cls] = tag.split('.'), el = document.createElement(name || 'div');
@@ -26,7 +28,7 @@ const P = {
   cake: '<path d="M4 20h16v-6a2 2 0 00-2-2H6a2 2 0 00-2 2zM4 16c2 1.500 3 1.500 4 0 1.500 1.500 2.500 1.500 4 0 1.500 1.500 2.500 1.500 4 0 1 1.500 2 1.500 4 0M12 12V8M12 5.500V4"/>',
   tree: '<rect x="8.500" y="3" width="7" height="5" rx="1.500"/><rect x="3" y="16" width="7" height="5" rx="1.500"/><rect x="14" y="16" width="7" height="5" rx="1.500"/><path d="M12 8v4M6.500 16v-4h11v4"/>',
   camera: '<path d="M4 8h4l1.500-3h5L16 8h4v11H4z"/><circle cx="12" cy="13" r="3.500"/>', dice: '<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M9 9h.01M15 9h.01M12 12h.01M9 15h.01M15 15h.01"/>', sun: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600L7 7M17 17l1.400 1.400M18.400 5.600L17 7M7 17l-1.400 1.400"/>', moon: '<path d="M19.500 14.500A8 8 0 0 1 9.500 4.500a8 8 0 1 0 10 10z"/>', trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>', link: '<path d="M10 14a4 4 0 006 0l3-3a4 4 0 00-6-6l-1 1M14 10a4 4 0 00-6 0l-3 3a4 4 0 006 6l1-1"/>', list: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>', note: '<path d="M5 4h14v11l-5 5H5zM14 20v-5h5M8.500 9h7M8.500 13h3"/>', check: '<path d="M5 12.500l4.500 4.500L19 7.500"/>',
-  next: '<path d="M9 5l7 7-7 7"/>', down: '<path d="M5 9l7 7 7-7"/>', shuffle: '<path d="M4 7h3l10 10h3M4 17h3l3-3M14 10l3-3h3M17 4l3 3-3 3M17 14l3 3-3 3"/>', letters: '<rect x="3" y="8" width="8" height="9" rx="2"/><rect x="13" y="8" width="8" height="9" rx="2"/><path d="M5.500 14.500L7 10.500l1.500 4M16 10.500v4h2.500"/>',
+  flag: '<path d="M6 21V4M6 5h11l-2.500 4L17 13H6"/>', next: '<path d="M9 5l7 7-7 7"/>', down: '<path d="M5 9l7 7 7-7"/>', shuffle: '<path d="M4 7h3l10 10h3M4 17h3l3-3M14 10l3-3h3M17 4l3 3-3 3M17 14l3 3-3 3"/>', letters: '<rect x="3" y="8" width="8" height="9" rx="2"/><rect x="13" y="8" width="8" height="9" rx="2"/><path d="M5.500 14.500L7 10.500l1.500 4M16 10.500v4h2.500"/>',
   map: '<path d="M4 6l5-2 6 2 5-2v14l-5 2-6-2-5 2zM9 4v14M15 6v14"/>',
   trophy: '<path d="M8 4h8v6a4 4 0 01-8 0zM8 6H4c0 3 1.500 5 4 5M16 6h4c0 3-1.500 5-4 5M12 14v4M8 20h8"/>', flame: '<path d="M12 3c1 4 5.500 6 5.500 11a5.500 5.500 0 01-11 0c0-2.500 1.500-3.500 2-5.500 1.500.8 2 2 2 3C12 9.500 12.500 6.500 12 3z"/>',
   star: '<path d="M12 4l2.500 5.200 5.700.7-4.200 3.900 1.100 5.700L12 16.700 6.900 19.500 8 13.800 3.800 9.900l5.700-.7z"/>', bolt: '<path d="M13 3L6 13h5l-1 8 7-10h-5z"/>', crown: '<path d="M4 8l4 4 4-7 4 7 4-4-1.500 10h-13z"/>',
@@ -64,6 +66,11 @@ export function form(kids, label, fn) {
   return h('form', { onsubmit: async e => { e.preventDefault(); if (b.disabled) return; b.disabled = true; err.textContent = ''; try { await fn(); } catch (x) { err.textContent = x.message; } finally { b.disabled = false; } } }, ...kids, err, h('div.row.end', b));
 }
 export const check = (label, checked, onchange, o = {}) => h('label.check', h('input', { type: 'checkbox', checked, onchange, ...o }), h('span', label));
+// Classement long : les premiers et soi-même, le reste au toucher.
+export function fold(ol, n = 5) {
+  const hide = [...ol.children].filter((x, i) => i >= n && !x.classList.contains('me')); if (hide.length < 2) return ol; hide.forEach(x => { x.hidden = true; });
+  const b = h('button.link.more', { onclick: () => { hide.forEach(x => { x.hidden = false; }); b.remove(); } }, `Voir les ${ol.children.length}`); return h('div.folded', ol, b);
+}
 export const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
 export function dateInput(label, v = {}, yearHelp) {
   const d = select([['', 'Jour'], ...Array.from({ length: 31 }, (_, i) => [i + 1, i + 1])], v.d, { 'aria-label': label + ' : jour' });

@@ -60,6 +60,7 @@ route('POST', '/api/link/use', async ({ body, ip, res }) => {
     }
     run('DELETE FROM links WHERE hash=?', l.hash);
   });
+  for (const a of all('SELECT id FROM users WHERE is_admin=1')) send(a.id, 'joined'); // la page Gestion se met à jour
   res.setHeader('Set-Cookie', openSession(uid)); return { ok: true };
 }, PUB);
 

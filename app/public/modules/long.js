@@ -1,4 +1,4 @@
-import { h, api, icon, ibtn, act, toast, plural, confirmSheet } from '../ui.js';
+import { h, api, icon, ibtn, act, toast, plural, fold, confirmSheet } from '../ui.js';
 import { fullscreen } from '../play.js';
 import { gainCard, gameLevel } from './progress.js';
 import { recent } from './history.js';
@@ -26,12 +26,12 @@ function bench(onWord) {
 }
 const chosen = l => l.map((w, i) => h('span', { class: i ? '' : 'first' }, up(w), h('b', plain(w).length)));
 const best = r => h('p.lbest', h('small', `Le mieux possible, ${r.max} lettres`), h('span', r.best.slice(0, 5).map(up).join(', ')));
+const recap = r => h('div.lres', tiles(r.letters), h('div.lcols', h('div', { class: r.len === r.max ? 'top' : '' }, h('small', 'Toi'), h('b', r.mine ? up(r.mine) : '—'), h('span', r.mine ? plural(r.len, 'lettre') : 'aucun mot'))), best(r));
 const table = l => h('ol.ltable', l.map(r => h('li', tiles(r.letters), h('span', h('b', r.mine ? up(r.mine) : '—'), h('small', r.len === r.max ? 'Maximum atteint' : `Possible : ${up(r.best[0])}`)), h('strong', `${r.len} / ${r.max}`))));
 
 async function play(host, ctx, src) {
   const fs = fullscreen(ctx), title = h('b', src.title), sub = h('span.muted'), bar = h('i'), secs = h('b.secs'), stage = h('div.lstage'), side = h('div.side'), found = h('div.lfound'), b = bench(async word => { const r = await src.send('word', { word, round: v.round }); if (!dead) apply(r); return r; });
   let v = null, skew = 0, shown = '', dead = false, asked = 0, tick; const now = () => Date.now() + skew, quit = () => ctx.go('long');
-  const recap = r => h('div.lres', tiles(r.letters), h('div.lcols', h('div', { class: r.len === r.max ? 'top' : '' }, h('small', 'Toi'), h('b', r.mine ? up(r.mine) : '—'), h('span', r.mine ? plural(r.len, 'lettre') : 'aucun mot'))), best(r));
   function apply(n) { if (dead || (v && n.now < v.now)) return; const old = v; v = n; skew = n.now - Date.now(); if (old && n.phase === 'over' && !n.gain && old.gain) v.gain = old.gain; draw(); }
   function draw() {
     const key = v.phase + (v.round ?? ''); sub.textContent = v.phase === 'play' || v.phase === 'recap' ? v.n > 1 ? `Tirage ${v.round + 1} sur ${v.n}` : 'Un seul essai' : '';
@@ -44,8 +44,8 @@ async function play(host, ctx, src) {
   }
   function over() {
     if (shown === 'over' + (v.round ?? '') && stage.querySelector('.ltable')) return;
-    stage.replaceChildren(h('h1.lh', `${v.points} lettres sur ${v.max}`), table(v.results));
-    side.replaceChildren(h('div.cbtns', gainCard(SELF, v.gain) || '', h('div.row', h('button.btn', { onclick: quit }, 'Retour'), h('button.btn.main', { onclick: act(async () => { if (v.kind === 'jour') { ctx.go('long/serie'); return; } v = null; shown = ''; apply(await src.fresh()); }) }, v.kind === 'jour' ? 'Jouer une série' : 'Nouvelle série')), v.board?.length > 0 && [h('h3', 'Classement du jour'), ranks(v.board)]));
+    stage.replaceChildren(h('h1.lh', `${plural(v.points, 'lettre')} sur ${v.max}`), table(v.results));
+    side.replaceChildren(h('div.cbtns', gainCard(SELF, v.gain) || '', h('div.row', h('button.btn', { onclick: quit }, 'Retour'), h('button.btn.main', { onclick: act(async () => { if (v.kind === 'jour') { ctx.go('long/serie'); return; } v = null; shown = ''; apply(await src.fresh()); }) }, v.kind === 'jour' ? 'Jouer une série' : 'Nouvelle série')), v.board?.length > 1 && [h('h3', 'Classement du jour'), fold(ranks(v.board))]));
   }
   function beat() {
     if (!v || dead || !v.until) return; const left = v.until - now(), s = Math.max(0, Math.ceil(left / 1000)); secs.textContent = s; secs.classList.toggle('low', v.phase === 'play' && s <= 10);
@@ -66,7 +66,7 @@ const arena = {
       update(n) {
         m = n; const key = n.phase + n.round;
         if (n.phase === 'play') { if (key !== shown) { b.deal(n.letters); stage.replaceChildren(h('div.ltime', h('small', `${n.round + 1} / ${n.n}`), h('div.track', bar), secs), ...b.nodes); side.replaceChildren(found); } found.replaceChildren(...chosen(n.words)); }
-        else if (key !== shown && n.results.length) { b.close(); const r = n.results.at(-1); stage.replaceChildren(tiles(r.letters), h('ol.ranks', r.all.slice(0, 6).map(o => h('li', { class: o.me ? 'me' : '' }, h('b', o.len || '–'), h('span.grow', o.word ? up(o.word) : 'Aucun mot'), h('span', o.me ? 'Toi' : o.name)))), best(r)); side.replaceChildren(n.round + 1 < n.n ? h('p.lnext', 'Tirage suivant dans ', secs) : ''); }
+        else if (key !== shown && n.results.length) { b.close(); const r = n.results.at(-1); stage.replaceChildren(recap(r)); side.replaceChildren(n.round + 1 < n.n ? h('p.lnext', 'Tirage suivant dans ', secs) : ''); }
         shown = key; tick();
       } };
   },
@@ -79,13 +79,12 @@ const serie = () => { const s = solo('serie'), keep = async p => { const r = awa
 async function lobby(host, ctx) {
   async function draw() {
     const d = await api('GET', '/long'), t = d.daily, old = host.querySelector('.hslot'), slot = h('div.hslot', recent('long'));
-    host.replaceChildren(ctx.page('Mot le plus long', { back: ctx.gamesOnly() ? '' : 'jeux' }, gameLevel(SELF, d.xp, true),
+    host.replaceChildren(ctx.page('Mot le plus long', { back: ctx.gamesOnly() ? '' : 'jeux', aside: [gameLevel(SELF, d.xp, true), d.board?.length > 1 && [h('h2.sec', 'Classement du jour'), fold(ranks(d.board))],
+      d.series > 0 && [h('h2.sec', 'Tes résultats'), h('div.figures.three', [[d.series, d.series > 1 ? 'séries' : 'série'], [d.record === null ? '–' : d.record + ' %', 'meilleure série'], [d.top.length, 'lettres, ton plus long mot']].map(([n, l]) => h('div', h('b', n), h('small', l))))], slot, h('p.muted', 'Mots tirés de Lexique 3, base ouverte du français.')] },
       h('a.today2', { href: '#/long/jour' }, h('span.qtile', t && !t.live ? t.points : '9'), h('span.grow', h('small', new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })), h('b', 'Tirage du jour'), h('span', t && !t.live ? t.word ? `${up(t.word)}, ${t.points} lettres sur ${t.max}` : 'Aucun mot trouvé' : 'Neuf lettres, une minute, un seul essai')), h('span.btn.inv', t ? t.live ? 'Continuer' : 'Revoir' : 'Jouer')),
-      d.board.length > 0 && [h('h2.sec', 'Classement du jour'), ranks(d.board)],
       h('h2.sec', 'À volonté'), h('section.card', h('p', 'Cinq tirages de neuf lettres, une minute chacun.'), h('button.btn.main.wide', { onclick: () => ctx.go('long/serie') }, icon('play'), d.serie ? `Reprendre la série au tirage ${d.serie.round}` : 'Jouer une série'),
         d.serie && h('div.lagain', h('button.btn', { onclick: () => confirmSheet('Recommencer une série ?', 'La série en cours sera abandonnée, et tu auras cinq nouveaux tirages.', 'Recommencer', async () => { await api('POST', '/long/serie', { fresh: true }); ctx.go('long/serie'); }) }, icon('shuffle'), 'Recommencer'),
-          h('button.btn', { onclick: () => confirmSheet('Supprimer cette série ?', 'La série en cours sera perdue. Elle ne comptera pas dans tes résultats.', 'Supprimer', async () => { await api('DELETE', '/long/serie'); await draw(); }) }, icon('trash'), 'Supprimer'))),
-      d.series > 0 && [h('h2.sec', 'Tes résultats'), h('div.figures.three', [[d.series, d.series > 1 ? 'séries' : 'série'], [d.record === null ? '–' : d.record + ' %', 'meilleure série'], [d.top.length, 'lettres, ton plus long mot']].map(([n, l]) => h('div', h('b', n), h('small', l))))], slot, h('p.muted', 'Mots tirés de Lexique 3, base ouverte du français.')));
+          h('button.btn', { onclick: () => confirmSheet('Supprimer cette série ?', 'La série en cours sera perdue. Elle ne comptera pas dans tes résultats.', 'Supprimer', async () => { await api('DELETE', '/long/serie'); await draw(); }) }, icon('trash'), 'Supprimer')))));
   }
   await draw(); const again = () => draw().catch(() => {}), off = [ctx.on('resume', again)]; return () => off.forEach(f => f());
 }

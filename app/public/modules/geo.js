@@ -1,4 +1,4 @@
-import { h, api, icon, ibtn, act, clock, oops, plural } from '../ui.js';
+import { h, api, icon, ibtn, act, clock, oops, plural, fold } from '../ui.js';
 import { fullscreen } from '../play.js';
 import { gainCard, gameLevel, confetti } from './progress.js';
 import { recent } from './history.js';
@@ -131,9 +131,9 @@ async function lobby(host, ctx) {
     box.replaceChildren(h('div.gquiz', THEMES.map(([l, n]) => h('button', { 'aria-pressed': String(l === q.layer), onclick: () => { if (l !== q.layer) { quiz = QUIZZES.find(x => x.layer === l).id; draw(); } } }, mini(l), h('b', n)))),
       more.length > 1 && h('div.chips.wrap', more.map(x => h('button.chip', { 'aria-pressed': String(x.id === quiz), onclick: () => { quiz = x.id; draw(); } }, x.short))),
       h('div', h('div.chips.wrap', MODES.map(x => h('button.chip', { 'aria-pressed': String(x.id === mode), onclick: () => { mode = x.id; draw(); } }, x.name))), h('p.muted', m.desc)), h('button.btn.main.wide', { onclick: () => { ctx.store.set('geo', { quiz, mode }); ctx.go('carte/jouer'); } }, icon('play'), 'Jouer'));
-    rec.replaceChildren(h('h2.sec', 'Records', h('small', `${q.name}, ${m.name.toLowerCase()}`)), b.length ? ranks(b, q) : h('p.muted', 'Personne n’a encore joué cette carte à ce niveau.'));
+    rec.replaceChildren(h('h2.sec', 'Records', h('small', `${q.name}, ${m.name.toLowerCase()}`)), b.length ? fold(ranks(b, q)) : h('p.muted', 'Personne n’a encore joué cette carte à ce niveau.'));
   }
-  draw(); host.append(ctx.page('Géographie', { back: ctx.gamesOnly() ? '' : 'jeux' }, gameLevel(SELF, d.xp, true), box, rec, recent('geo'), h('p.muted', 'Contours : IGN, Admin Express, édition 2018. Outre-mer et petite couronne sont agrandis. Cours d’eau : Natural Earth. Villes : GeoNames.')));
+  draw(); host.append(ctx.page('Géographie', { back: ctx.gamesOnly() ? '' : 'jeux', aside: [gameLevel(SELF, d.xp, true), rec, recent('geo'), h('p.muted', 'Contours : IGN, Admin Express, édition 2018. Outre-mer et petite couronne sont agrandis. Cours d’eau : Natural Earth. Villes : GeoNames.')] }, box));
 }
 export default {
   ...SELF, id: 'geo', path: 'carte', icon: 'map', color: 'amber',

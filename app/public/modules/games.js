@@ -16,10 +16,10 @@ export const gamesHub = games => async function render(host, _, ctx) {
   const root = ctx.gamesOnly(); // la personne n'a que des jeux : cet écran est son accueil
   async function draw() {
     let data = {}; try { data = await api('GET', '/home'); ctx.store.set('home', data); } catch (e) { if (!e.offline) throw e; data = ctx.store.get('home') || {}; }
-    const at = moment(), list = games(), tools = root && h('div.row', ctx.me.admin && ibtn('users', 'Gestion des accès', () => ctx.go('gestion')), ibtn('gear', 'Mon compte', () => ctx.go('compte')));
+    const at = moment(), list = games(), log = data.xp?.xp > 0 && h('a.histlink', { href: '#/historique', 'aria-label': 'Historique' }, icon('list'), h('span', 'Historique')), tools = h('div.row', log, root && ctx.me.admin && ibtn('users', 'Gestion des accès', () => ctx.go('gestion')), root && ibtn('gear', 'Mon compte', () => ctx.go('compte')));
     host.replaceChildren(h('main.scene.gameland', { class: at.phase + ' ' + at.season }, sky(at), at.season === 'winter' && snow(),
-      root ? h('header.hello', h('div', h('h1', ctx.greet(at)), h('p', 'À quoi joue-t-on ?')), tools) : h('header.hello', h('div.titled', ibtn('back', 'Retour', () => ctx.go('')), h('h1', 'Jeux'))),
-      band(data.xp), data.xp?.xp > 0 && h('a.histlink', { href: '#/historique' }, icon('list'), 'Historique'),
+      root ? h('header.hello', h('div', h('h1', ctx.greet(at)), h('p', 'À quoi joue-t-on ?')), tools) : h('header.hello', h('div.titled', ibtn('back', 'Retour', () => ctx.go('')), h('h1', 'Jeux')), tools),
+      band(data.xp),
       h('div.ground', { class: data.arena ? 'witharena' : '' }, crest(1), monument(data.arena), h('div.lots', list.map(g => { const p = g.place(data[g.id]); return h('article.lot', { css: { '--c': `var(--${g.color})` } }, h('a.build', { href: '#/' + g.path, 'aria-label': g.name, tabindex: -1 }, p.art), h('div.sign', h('a', { href: '#/' + g.path }, h('h2', g.name), h('p', p.text), p.more && h('small', p.more), data.xp && gameLevel(g, data.xp.games[g.id])), h('a.btn.main', { href: '#/' + p.action[1] }, p.action[0]))); }),
         h('article.lot.free', h('div.build', plotArt()), h('p', 'Terrain libre pour le prochain jeu'))))));
   }

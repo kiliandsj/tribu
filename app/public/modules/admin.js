@@ -9,7 +9,7 @@ export default async function admin(host, _, ctx) {
   };
   // Accès aux services, rangés par famille. « Tous les jeux » couvre aussi les jeux ajoutés plus tard.
   const ALL = '*games', list = [{ t: 'Jeux', m: mods.filter(m => m.game) }, { t: 'Famille', m: mods.filter(m => !m.game) }];
-  const access = on => { const s = new Set(on), each = []; const lock = () => each.forEach(([id, c]) => { c.disabled = s.has(ALL); c.checked = s.has(ALL) || s.has(id); });
+  const access = on => { const s = new Set(on), each = []; const lock = () => { each.forEach(([id, c]) => { c.checked = s.has(ALL) || s.has(id); }); const b = each[0]?.[1].closest('.checks'); if (b) b.hidden = s.has(ALL); };
     const box = x => { const e = check(x.name, false, v => v.target.checked ? s.add(x.id) : s.delete(x.id)); if (x.game) each.push([x.id, e.firstChild]); else e.firstChild.checked = s.has(x.id); return e; };
     const el = h('div.access', list.map(c => h('div.field', h('span', c.t), c.t === 'Jeux' && check('Tous les jeux, y compris les prochains', s.has(ALL), v => { v.target.checked ? s.add(ALL) : s.delete(ALL); lock(); }), h('div.checks', c.m.map(box))))); lock(); return { el, s }; };
   const pick = (list, on) => { const s = new Set(on); return { el: h('div.checks', list.map(x => check(x.name, s.has(x.id), e => e.target.checked ? s.add(x.id) : s.delete(x.id)))), s }; };
@@ -39,9 +39,9 @@ export default async function admin(host, _, ctx) {
   async function draw() {
     d = await api('GET', '/admin'); const gname = id => d.groups.find(g => g.id === id)?.name, mname = id => mods.find(m => m.id === id).name;
     host.replaceChildren(ctx.page('Gestion', { actions: [h('button.btn.main', { onclick: invite }, icon('plus'), 'Inviter')] },
-      h('h2.sec', 'Personnes'), h('div.list', d.users.map(u => h('button.item', { onclick: () => user(u) }, h('span.av', u.name[0].toUpperCase()), h('span.grow', h('b', u.name), h('small', u.disabled ? 'Suspendu' : u.is_admin ? 'Compte principal' : [...(u.granted.includes(ALL) ? ['Tous les jeux'] : []), ...u.modules.filter(m => !u.granted.includes(ALL) || !mods.find(x => x.id === m).game).map(mname)].join(', ') || 'Aucun service')), h('small', u.groups.map(g => gname(g.id)).join(', '))))),
+      h('h2.sec', 'Personnes'), h('div.list.people', d.users.map(u => h('button.item', { onclick: () => user(u) }, h('span.av', u.name[0].toUpperCase()), h('span.grow', h('b', u.name), h('small', u.disabled ? 'Suspendu' : u.is_admin ? 'Compte principal' : [...(u.granted.includes(ALL) ? ['Tous les jeux'] : []), ...u.modules.filter(m => !u.granted.includes(ALL) || !mods.find(x => x.id === m).game).map(mname)].join(', ') || 'Aucun service')), h('small', u.groups.map(g => gname(g.id)).join(', '))))),
       d.invites.length > 0 && [h('h2.sec', 'Invitations en attente'), h('div.list', d.invites.map(i => h('div.item', h('span.grow', h('b', i.label || 'Sans prénom'), h('small', 'Expire le ' + new Date(i.expires).toLocaleDateString('fr-FR'))), h('button.btn', { onclick: act(async () => { await api('DELETE', '/admin/invites/' + i.hash); draw(); }) }, 'Annuler'))))],
       h('h2.sec', 'Groupes'), h('div.list', d.groups.map(g => h('button.item', { onclick: () => group(g) }, h('span.grow', h('b', g.name)), h('small', plural(g.persons, 'fiche'))))), h('button.btn', { onclick: () => group() }, icon('plus'), 'Nouveau groupe')));
   }
-  await draw();
+  await draw(); return ctx.on('joined', () => { if (!document.querySelector('dialog')) draw().catch(() => {}); });
 }
