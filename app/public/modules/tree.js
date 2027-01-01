@@ -1,8 +1,14 @@
 import { h, api, form, field, input, select, dateInput, dateText, sheet, confirmSheet, icon, ibtn, act, oops, toast, empty, plural, check } from '../ui.js';
 import { avatar, portrait } from '../photo.js';
 import { svg, treeArt, moment, sky, snow, crest } from '../scene.js';
-const W = 128, H = 140, GX = 14, CX = 40, GY = 78, UP = 4, DOWN = 5;
+const W = 104, H = 146, GX = 10, CX = 32, UP = 4, DOWN = 5;
 const full = p => [p.first, p.last].filter(Boolean).join(' ');
+// Prénom sur deux lignes au plus, coupé là où la plus longue est la plus courte ; sa largeur fixe la taille des lettres.
+const ruler = document.createElement('canvas').getContext('2d'); ruler.font = '600 20px Figtree, sans-serif'; const wide = t => ruler.measureText(t).width / 20 * 1.06;
+function nameLines(first) {
+  const given = first.trim().split(/\s+/), t = given.length > 2 ? given[0] : given.join(' '), cuts = [...t.matchAll(/[\s-]/g)].map(m => [t.slice(0, m.index + 1).trim(), t.slice(m.index + 1)]), one = { l: [t], em: wide(t) };
+  return cuts.reduce((a, l) => { const em = Math.max(...l.map(wide)); return em < a.em * .8 ? { l, em } : a; }, one);
+}
 const years = p => { const b = p.birth.y, d = p.death.y; return p.dead ? `${b || '?'} – ${d || '?'}` : b ? String(b) : ''; };
 
 function index(d) {
@@ -18,7 +24,7 @@ function index(d) {
 }
 // Disposition « sablier » autour d'une personne : ascendants au-dessus, fratrie à gauche, descendants en dessous.
 // Les branches sont des courbes ; leur épaisseur diminue en s'éloignant de la personne centrale.
-function layout(by, focus) {
+function layout(by, focus, GY) {
   const nodes = [], lines = [], y = g => g * (H + GY), C = 42; // C : centre du portrait
   const node = (id, x, g, o) => nodes.push({ id, x, y: y(g), ...o });
   const branch = (x1, y1, x2, y2, g) => { const m = (y1 + y2) / 2 + 6; lines.push({ p: [x1, y1, x1, m, x2, m, x2, y2], w: Math.max(3, 8 - Math.abs(g) * 1.6) }); };
@@ -62,17 +68,19 @@ const KIN = { parent: 'Parent', partner: 'Conjoint', child: 'Enfant', sibling: '
 async function render(host, [gArg, pArg], ctx) {
   const groups = ctx.me.groups; if (!groups.length) { host.append(ctx.page('Arbre', {}, empty('Aucun groupe', 'Il faut appartenir à un groupe pour partager un arbre.'))); return; }
   const remembered = ctx.store.get('tree') || {}, gid = (groups.find(g => g.id === +(gArg || remembered.last)) || groups[0]).id;
-  const at = moment(); let data, by, focus = +pArg || remembered[gid], sel = null, view = { x: 0, y: 0, k: 1 }, box = null; const base = `/tree/${gid}`;
+  const at = moment(); let data, by, focus = +pArg || remembered[gid], sel = null, view = { x: 0, y: 0, k: 1 }, box = null, gap = 78, rows = 1; const base = `/tree/${gid}`;
   const canvas = h('div.canvas'), port = h('div.port', { tabindex: 0, 'aria-label': 'Arbre, déplaçable au doigt ou à la souris' }, canvas), dock = h('div.dock'), body = h('div.treebody');
-  const apply = () => { canvas.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.k})`; canvas.classList.toggle('far', view.k < .8); };
+  const apply = () => { canvas.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.k})`; canvas.classList.toggle('far', view.k < .8); canvas.style.setProperty('--fs', Math.min(27, Math.max(15.5, 12.5 / view.k)) + 'px'); }; // de loin, le prénom seul, toujours lisible
   const zoom = (f, cx = port.clientWidth / 2, cy = port.clientHeight / 2) => { const k = Math.min(1.8, Math.max(.2, view.k * f)), r = k / view.k; view = { k, x: cx - (cx - view.x) * r, y: cy - (cy - view.y) * r }; apply(); };
   function fit(all) {
     const low = port.clientHeight < 480 && port.clientWidth > 640, w = port.clientWidth - (low ? 380 : port.clientWidth < 700 ? 0 : 76), ht = port.clientHeight - (low ? 0 : dock.offsetHeight) - 12; // téléphone couché : le volet passe à droite
     if (!w || !box) return;
-    const k = Math.min(1.55, (w - 28) / (box.x2 - box.x1), (ht - 78) / (box.y2 - box.y1));
-    if (all || k >= .5) { const z = Math.max(.2, k); view = { k: z, x: (w - (box.x1 + box.x2) * z) / 2, y: ht - 6 - box.y2 * z }; }
+    // Les générations s'écartent pour occuper la hauteur de l'écran.
+    const want = rows > 1 ? Math.min(165, Math.max(62, ((ht - 78) / Math.min(1.55, (w - 24) / (box.x2 - box.x1)) - 92 - rows * H) / (rows - 1))) : gap; if (Math.abs(want - gap) > 5) { gap = want; draw(); }
+    const k = Math.min(1.55, (w - 24) / (box.x2 - box.x1), (ht - 78) / (box.y2 - box.y1));
+    if (all || k >= .47) { const z = Math.max(.2, k), spare = Math.max(0, ht - 78 - (box.y2 - box.y1) * z); view = { k: z, x: (w - (box.x1 + box.x2) * z) / 2, y: ht - 6 - box.y2 * z - spare * .4 }; }
     else { const z = Math.max(.6, Math.min(.85, k * 1.7)); view = { k: z, x: w / 2, y: Math.min(ht - H * z - 70, Math.max(ht * .38, ht - box.y2 * z - 14)) }; }
-    apply();
+    apply(); body.classList.toggle('moved', !all && k < .47); // au téléphone, le bouton « Tout afficher » n'apparaît que s'il sert
   }
   const leaves = ([x0, y0, x1, y1, x2, y2, x3, y3], n) => [.34, .62].map((t, i) => { const u = 1 - t, q = (a, b, c, d) => u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * c + t * t * t * d, x = q(x0, x1, x2, x3), y = q(y0, y1, y2, y3), side = (i + n) % 2 ? 1 : -1; return `<path class="lf${(i + n) % 3}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${side * 58})" d="M0 0C-6 -7 -5 -16 0 -21C5 -16 6 -7 0 0Z"/>`; }).join('');
   function draw(refit) {
@@ -80,17 +88,17 @@ async function render(host, [gArg, pArg], ctx) {
     if (!by.has(focus)) focus = data.persons.reduce((a, p) => by.get(p.id).kids.length + by.get(p.id).parents.length > by.get(a).kids.length + by.get(a).parents.length ? p.id : a, data.persons[0].id);
     if (sel && !by.has(sel)) sel = null;
     ctx.store.set('tree', { ...(ctx.store.get('tree') || {}), last: gid, [gid]: focus });
-    const { nodes, lines } = layout(by, focus), x1 = Math.min(...nodes.map(n => n.x)), x2 = Math.max(...nodes.map(n => n.x)) + W, y1 = Math.min(...nodes.map(n => n.y)) - 30, y2 = Math.max(...nodes.map(n => n.y)) + H; box = { x1, x2, y1, y2: y2 + 62 };
+    const { nodes, lines } = layout(by, focus, gap), x1 = Math.min(...nodes.map(n => n.x)), x2 = Math.max(...nodes.map(n => n.x)) + W, y1 = Math.min(...nodes.map(n => n.y)) - 30, y2 = Math.max(...nodes.map(n => n.y)) + H; box = { x1, x2, y1, y2: y2 + 62 }; rows = Math.round((y2 - H - y1 - 30) / (H + gap)) + 1;
     const pad = 90, ground = y2 + 46, cx = nodes.find(n => n.main).x + W / 2, low = nodes.filter(n => n.y + H === y2), solo = low.length === 1 && low[0].main;
     // Un bouquet de feuillage derrière chaque portrait, différent d'une personne à l'autre.
-    const bush = n => { const r = i => ((n.id * 73 + i * 41) % 17) / 17, px = n.x + W / 2, py = n.y + 42; return [[-40, 6, 34], [38, 4, 36], [-20, -30, 34], [22, -30, 33], [0, 12, 50]].map(([dx, dy, q], i) => [px + dx + r(i) * 10 - 5, py + dy + r(i + 5) * 8 - 4, q + r(i + 9) * 7, (n.id + i) % 3]); };
+    const bush = n => { const r = i => ((n.id * 73 + i * 41) % 17) / 17, px = n.x + W / 2, py = n.y + 42; return [[-31, 6, 23], [30, 4, 24], [-19, -30, 26], [20, -30, 25], [0, 6, 48]].map(([dx, dy, q], i) => [px + dx + r(i) * 6 - 3, py + dy + r(i + 5) * 8 - 4, q + r(i + 9) * 5, (n.id + i) % 3]); };
     const bushes = nodes.flatMap(bush), dot = (c, up = 0) => ([bx, by, q, t]) => `<circle class="${c}${up ? '' : t}" cx="${bx.toFixed(1)}" cy="${(by - up).toFixed(1)}" r="${q.toFixed(1)}"/>`;
     const stems = low.map(n => { const a = n.x + W / 2, w = solo ? 15 : 5, f = solo ? 34 : 10, t = n.y + H - 30; return `<path class="stem" d="M${a - w} ${t}C${a - w} ${ground - 14} ${a - w - 4} ${ground - 4} ${a - f} ${ground + 14}H${a + f}C${a + w + 4} ${ground - 4} ${a + w} ${ground - 14} ${a + w} ${t}Z"/>`; }).join('');
     const hearts = lines.filter(l => l.heart).map(({ heart: [a, b, ended] }) => `<g transform="translate(${a} ${b})"><circle class="knot" r="12"/><path class="heart${ended ? ' ended' : ''}" d="M0 6.500C-8 0 -6.500 -6 -3 -6C-1 -6 0 -4 0 -3C0 -4 1 -6 3 -6C6.500 -6 8 0 0 6.500Z"/></g>`).join('');
     const tufts = Array.from({ length: 15 }, (_, i) => { const a = cx + (i - 7) * 74 + (i * 37) % 30, b = ground + ((a - cx) / 1500) ** 2 * 220 + 16 + (i * 13) % 26; return `<path class="tuft" d="M${a - 7} ${b}q2 -9 -2 -15q7 5 8 15q1 -13 7 -18q-1 10 1 18z"/>`; }).join('');
     const art = svg(`<svg class="links" width="${x2 - x1 + 2 * pad}" height="${y2 - y1 + 2 * pad}" viewBox="${x1 - pad} ${y1 - pad} ${x2 - x1 + 2 * pad} ${y2 - y1 + 2 * pad}" aria-hidden="true"><ellipse class="earth" cx="${cx}" cy="${ground + 1500}" rx="4200" ry="1500"/>${tufts}${stems}${lines.map(l => l.p ? `<path class="limb" stroke-width="${l.w}" d="M${l.p[0]} ${l.p[1]}C${l.p.slice(2).join(' ')}"/>` : '').join('')}${lines.filter(l => l.p).map((l, i) => leaves(l.p, i)).join('')}${at.season === 'winter' ? bushes.map(dot('snowcap', 6)).join('') : ''}${bushes.map(dot('leaf')).join('')}${lines.filter(l => l.cls).map(l => `<path class="bond" d="${l.d}"/>`).join('')}${hearts}</svg>`);
     art.style.left = x1 - pad + 'px'; art.style.top = y1 - pad + 'px';
-    canvas.replaceChildren(art, ...nodes.map(n => { const p = by.get(n.id); return h('button.person', { 'data-id': n.id, class: `${n.main ? 'main' : ''}${p.dead ? ' dead' : ''}${n.id === sel ? ' sel' : ''}`, css: { left: n.x + 'px', top: n.y + 'px' }, 'aria-pressed': String(n.id === sel), onclick: () => { if (!dragged) choose(n.id); } }, avatar(p), h('span.plate', h('b', p.first), p.last && h('span', p.last), years(p) && h('small', years(p))), p.notes > 0 && h('em', { title: plural(p.notes, 'note') }, icon('note')), n.more && h('i', { title: 'D’autres proches ne sont pas affichés ici' }, '+')); }));
+    canvas.replaceChildren(art, ...nodes.map(n => { const p = by.get(n.id); return h('button.person', { 'data-id': n.id, class: `${n.main ? 'main' : ''}${p.dead ? ' dead' : ''}${n.id === sel ? ' sel' : ''}`, css: { left: n.x + 'px', top: n.y + 'px' }, 'aria-pressed': String(n.id === sel), onclick: () => { if (!dragged) choose(n.id); } }, avatar(p), h('span.plate', (({ l, em }) => h('b', { css: { '--em': em.toFixed(2) } }, l.map((t, i) => [i > 0 && h('br'), t])))(nameLines(p.first)), p.last && h('span', p.last), years(p) && h('small', years(p))), p.notes > 0 && h('em', { title: plural(p.notes, 'note') }, icon('note')), n.more && h('i', { title: 'D’autres proches ne sont pas affichés ici' }, '+')); }));
     if (!body.contains(port)) body.replaceChildren(port, h('div.zoom', ibtn('plus', 'Agrandir', () => zoom(1.3)), ibtn('minus', 'Réduire', () => zoom(1 / 1.3)), ibtn('target', 'Tout afficher', () => fit(true))), dock);
     drawDock(); if (refit) requestAnimationFrame(() => fit());
   }
@@ -104,7 +112,7 @@ async function render(host, [gArg, pArg], ctx) {
   const pts = new Map(); let dragged = false, last = null;
   const mid = () => { const [a, b] = [...pts.values()], r = port.getBoundingClientRect(); return b ? { x: (a.x + b.x) / 2 - r.left, y: (a.y + b.y) / 2 - r.top, d: Math.hypot(a.x - b.x, a.y - b.y) } : { x: a.x - r.left, y: a.y - r.top, d: 0 }; };
   port.addEventListener('pointerdown', e => { if (e.button) return; if (!pts.size) dragged = false; pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); last = mid(); });
-  const pmove = e => { if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); const m = mid(); if (!dragged && Math.hypot(m.x - last.x, m.y - last.y) < 6 && Math.abs(m.d - last.d) < 6) return; dragged = true; view.x += m.x - last.x; view.y += m.y - last.y; if (m.d && last.d) zoom(m.d / last.d, m.x, m.y); else apply(); last = m; };
+  const pmove = e => { if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); const m = mid(); if (!dragged && Math.hypot(m.x - last.x, m.y - last.y) < 6 && Math.abs(m.d - last.d) < 6) return; dragged = true; body.classList.add('moved'); view.x += m.x - last.x; view.y += m.y - last.y; if (m.d && last.d) zoom(m.d / last.d, m.x, m.y); else apply(); last = m; };
   const pup = e => { if (pts.delete(e.pointerId) && pts.size) last = mid(); };
   addEventListener('pointermove', pmove); addEventListener('pointerup', pup); addEventListener('pointercancel', pup);
   port.addEventListener('wheel', e => { e.preventDefault(); const r = port.getBoundingClientRect(); zoom(Math.exp(-e.deltaY * .0015), e.clientX - r.left, e.clientY - r.top); }, { passive: false });
