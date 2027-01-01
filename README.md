@@ -33,12 +33,12 @@ Facultatif. Une deuxième porte, séparée, donne accès aux jeux seulement, sur
 2. Dans la stack, ajouter sous `environment` et sous `ports`, avec cette adresse :
 
    ```yaml
-       GUEST_URL: http://192.168.1.41:8098
+       GUEST_URL: http://192.168.1.41:8100
    ```
    ```yaml
-       - "192.168.1.41:8098:8081"
+       - "192.168.1.41:8100:8081"
    ```
-3. Redéployer. Si un pare-feu est actif sur le NAS, y autoriser le port 8098 depuis le réseau local seulement. Ne créer aucune redirection de port dans la box.
+3. Redéployer. Si un pare-feu est actif sur le NAS, y autoriser le port 8100 depuis le réseau local seulement. Ne créer aucune redirection de port dans la box.
 
 Cette porte est en HTTP : l'application ne s'y installe pas et rien de sensible n'y circule. Le port 8080 du conteneur, lui, ne doit jamais être publié sur le réseau local.
 
