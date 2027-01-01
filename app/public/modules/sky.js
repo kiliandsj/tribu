@@ -16,11 +16,23 @@ const hm = t => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minut
 const level = a => a < 0 ? 'Sous l’horizon' : a < 15 ? 'Au ras de l’horizon' : a < 30 ? 'Bas' : a < 45 ? 'Assez haut' : a < 60 ? 'Haut' : 'Très haut';
 const same = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
 
+const slug = id => id.toLowerCase().replaceAll(' ', '-');
+// Images : photo libre de droits, et simulation de la vue dans l'oculaire. La Lune porte l'ombre du jour.
+const pic = (o, kind, g, cls = '') => h('span.pic', { class: `${kind} ${cls}` }, h('img', { src: `/sky/${kind}/${kind === 'vues' ? o.v : o.img}.webp`, alt: '', loading: 'lazy', decoding: 'async' }), o.t === 'lune' && shade(g.lit, g.waxing));
+const shade = (lit, waxing) => { const k = Math.abs(1 - 2 * lit) * 47.5, out = waxing ? 0 : 1, back = lit < .5 ? out : 1 - out; return svg(`<svg class="shade" viewBox="0 0 100 100" aria-hidden="true"><path d="M50 2.500A47.500 47.500 0 0 ${out} 50 97.500A${k.toFixed(1)} 47.500 0 0 ${back} 50 2.500"/></svg>`); };
+function peek(o, g) {
+  const figs = [o.img && [pic(o, 'photos', g), o.drawn ? 'Image de synthèse' : 'En photo'], o.v && [pic(o, 'vues', g), `À l’oculaire, ${EYE[o.eye][1]} fois`]].filter(Boolean); if (!figs.length) return null;
+  const box = h('div.peek', { class: figs.length > 1 ? 'duo' : '' }, figs.map(([p, t]) => h('button', { 'aria-label': `Agrandir : ${t}`, onclick: e => { const b = e.currentTarget, on = b.classList.toggle('zoomed'); box.classList.toggle('open', on); [...box.children].forEach(c => c !== b && c.classList.remove('zoomed')); } }, p, h('span', t))));
+  return h('div.peeks', box, h('p.muted.credit', [o.v && 'La vue à l’oculaire est une simulation, par bon ciel.', o.img && `Image\u00a0: ${o.p[0]}, ${o.p[1]}, recadrée.`].filter(Boolean).join(' ')));
+}
+// Une fois la page ouverte avec du réseau, les images sont gardées pour servir dehors.
+function stock(d, store) { if (store.get('skyimg') === 1 || !navigator.serviceWorker?.controller || navigator.connection?.saveData) return; const l = d.objects.flatMap(o => [o.img && `/sky/photos/${o.img}.webp`, o.v && `/sky/vues/${o.v}.webp`]).filter(Boolean); let i = 0, bad = 0; const go = async () => { while (i < l.length) await fetch(l[i++]).then(r => r.ok ? r.blob() : bad++, () => bad++); }; setTimeout(() => Promise.all([go(), go(), go()]).then(() => { if (!bad) store.set('skyimg', 1); }), 3000); }
+
 let data = null;
 async function load() {
   if (data) return data; const r = await fetch('/sky/ciel.json'); if (!r.ok) throw new Error('Le catalogue du ciel est indisponible.'); const j = await r.json();
-  const objects = [...['lune', ...PLANETS].map(k => { const [n, i, f, e, x, eye] = PL[k]; return { id: n, title: n, sub: k === 'lune' ? 'Lune' : 'Planète', t: k === 'lune' ? 'lune' : 'planete', o: k, i, f, e, x, eye }; }),
-    ...j.objets.map(o => ({ ...o, o, title: o.n || o.id, sub: KIND[o.t][0], eye: o.t === 'double' ? o.s <= 6 ? 5 : 10 : o.t === 'planetaire' ? o.s <= 2 ? 5 : 10 : o.t === 'globulaire' ? 10 : o.s >= 15 || o.t === 'amas' ? 25 : o.s <= 6 ? 10 : 25 }))];
+  const objects = [...['lune', ...PLANETS].map(k => { const [n, i, f, e, x, eye] = PL[k]; return { id: n, title: n, sub: k === 'lune' ? 'Lune' : 'Planète', t: k === 'lune' ? 'lune' : 'planete', o: k, i, f, e, x, eye, p: [k === 'jupiter' ? 'James Hastings-Trew' : k === 'mars' ? 'NASA/JPL-Caltech' : k === 'lune' ? 'Ruslan Kabatsayev' : 'Oleg Pluton', k === 'lune' ? 'CC BY-SA 4.0' : k === 'jupiter' || k === 'mars' ? 'usage libre avec mention' : 'CC BY 4.0'], img: k, drawn: true }; }),
+    ...j.objets.map(o => ({ ...o, o, img: o.p && slug(o.id), title: o.n || o.id, sub: KIND[o.t][0], eye: o.t === 'double' ? o.s <= 6 ? 5 : 10 : o.t === 'planetaire' ? o.s <= 2 ? 5 : 10 : o.t === 'globulaire' ? 10 : o.s >= 15 || o.t === 'amas' ? 25 : o.s <= 6 ? 10 : 25 }))];
   return data = { objects, stars: j.etoiles, lines: j.lignes };
 }
 // Aptitude au télescope ce soir-là : une Lune forte noie les objets diffus.
@@ -56,7 +68,7 @@ function detail(o, t, g, p) {
   const a = look(o.o, t, p), best = highest(o.o, g, p), fx = fitNow(o, t, p, g), X = v => 8 + (v - g.set) / (g.rise - g.set) * 284, Y = v => 96 - Math.max(-4, v) / 90 * 88, pts = []; for (let i = 0; i <= 60; i++) { const v = g.set + (g.rise - g.set) * i / 60; pts.push(`${X(v).toFixed(1)} ${Y(look(o.o, v, p).alt).toFixed(1)}`); }
   const curve = svg(`<svg class="curve" viewBox="0 0 300 118" role="img" aria-label="Élévation au cours de la nuit"><rect class="dk" x="${X(g.dark).toFixed(1)}" y="6" width="${(X(g.dawn) - X(g.dark)).toFixed(1)}" height="90"/><path class="gd" d="M8 ${Y(30)}H292"/><text x="10" y="${Y(30) - 3}">30°</text><path class="gd" d="M8 ${Y(60)}H292"/><text x="10" y="${Y(60) - 3}">60°</text><path class="cv" d="M${pts.join('L')}"/><rect class="under" x="0" y="96.5" width="300" height="22"/><path class="hz" d="M8 96H292"/>${a.alt > 0 ? `<circle cx="${X(t).toFixed(1)}" cy="${Y(a.alt).toFixed(1)}" r="5"/>` : ''}<text x="8" y="112">${hm(g.set)}</text><text x="292" y="112" text-anchor="end">${hm(g.rise)}</text></svg>`);
   const season = typeof o.o !== 'string' && (() => { const y = new Date(t).getFullYear(), v = MONTHS.map((_, m) => { const d = +new Date(y, m, 15, 22); return look(o.o, d, p).alt; }), top = Math.max(...v), m0 = new Date(g.noon).getMonth(); return h('div.stack', h('h3', 'Dans l’année, à 22 h'), h('div.year', { role: 'img', 'aria-label': `Au mieux en ${MONTHS[v.indexOf(top)]}` }, v.map((a, m) => h('div', { class: (m === m0 ? 'on ' : '') + (a < 30 ? 'weak' : '') }, h('i', { css: { height: Math.max(3, a / 90 * 64) + 'px' } }), h('small', MONTHS[m][0].toUpperCase())))), h('p.muted', top < 15 ? 'Toujours très bas à cette heure.' : `Au mieux en ${MONTHS[v.indexOf(top)]}.`)); })();
-  const d = sheet(o.title, h('p.muted', [o.n && o.id, o.sub !== o.title && o.sub, o.c && 'dans ' + o.c].filter(Boolean).join(', ')),
+  const d = sheet(o.title, h('p.muted', [o.n && o.id, o.sub !== o.title && o.sub, o.c && 'dans ' + o.c].filter(Boolean).join(', ')), peek(o, g),
     h('div.elevrow', gauge(a.alt, true), h('div', h('b.num', a.alt > 0 ? deg(a.alt) : '—'), h('span', level(a.alt) + (a.alt > 0 ? ', ' + wind(a.az) : '')), h('small', `à ${hm(t)}`))),
     h('p', best.alt > 5 ? [`Au plus haut à `, h('b', hm(best.t)), ` : ${deg(best.alt)}, ${wind(best.az)}.`] : 'Ne se lève pas vraiment cette nuit.'), curve,
     h('div.fitrow', badge(fx.f), o.e ? h('span.fit.eye', 'À l’œil nu') : ''), h('p', o.x), fx.why && h('p', fx.why), fx.f > 0 && h('p', 'Oculaire conseillé : ', h('b', EYE[o.eye][0]), `, soit ${EYE[o.eye][1]} fois.`), season);
@@ -70,7 +82,7 @@ async function choosePlace(ctx, done, now) {
 }
 
 async function page(host, args, ctx) {
-  const d = await load(); let p = ctx.store.get('sky'); try { const r = await api('GET', '/sky'); if (r.place) { p = r.place; ctx.store.set('sky', p); } else if (p) p = null; } catch (e) { if (!e.offline || !p) throw e; }
+  const d = await load(); stock(d, ctx.store); let p = ctx.store.get('sky'); try { const r = await api('GET', '/sky'); if (r.place) { p = r.place; ctx.store.set('sky', p); } else if (p) p = null; } catch (e) { if (!e.offline || !p) throw e; }
   const pref = { min: 30, kind: '', ...ctx.store.get('skypref') }, keep = () => ctx.store.set('skypref', pref), body = h('div.skybody'); let red = !!ctx.store.get('skyred'), n0 = /^\d{4}-\d\d-\d\d$/.test(args[1] || '') ? +new Date(args[1] + 'T12:00') : noon(Date.now()), g, t, raf = 0, opened = null;
   const light = () => { document.body.classList.toggle('redlight', red); btn.setAttribute('aria-pressed', String(red)); }, btn = ibtn('bulb', 'Lumière rouge, pour garder les yeux habitués au noir', () => { red = !red; ctx.store.set('skyred', red); light(); });
   const cal = args[0] === 'calendrier', tab = (k, l) => h('button', { 'aria-pressed': String(cal === (k === 'calendrier')), onclick: () => ctx.go(k ? 'ciel/' + k : 'ciel') }, l);
@@ -84,7 +96,7 @@ async function page(host, args, ctx) {
     const jump = (v, l) => h('button.chip', { onclick: () => { t = Math.max(g.set, Math.min(g.rise, v)); slide.value = Math.round((t - g.set) / 6e5); draw(); } }, l);
     const kinds = h('select', { 'aria-label': 'Genre d’objet', onchange: e => { pref.kind = e.target.value; keep(); draw(); } }, [['', 'Tous les objets'], ...Object.entries(KIND).map(([k, v]) => [k, v[1]])].map(([v, l]) => h('option', { value: v, selected: v === pref.kind }, l)));
     const mins = h('div.chips.wrap', { role: 'group', 'aria-label': 'Élévation minimale' }, [[0, 'Tout'], [30, '30° +'], [45, '45° +'], [60, '60° +']].map(([v, l]) => h('button.chip', { 'aria-pressed': String(v === pref.min), onclick: e => { pref.min = v; keep(); [...mins.children].forEach(b => b.setAttribute('aria-pressed', String(b === e.currentTarget))); draw(); } }, l)));
-    const open = o => detail(o, t, g, p), row = r => h('button.item', { onclick: () => open(r.o) }, h('span.el', gauge(r.alt), h('b', deg(r.alt))), h('span.grow', h('b', r.o.title), h('small', `${r.o.sub === r.o.title ? phase(g.age) : r.o.sub}, ${wind(r.az)}`)), h('span.fits', badge(r.f), r.o.e ? h('span.fit.eye', 'Œil nu') : ''));
+    const open = o => detail(o, t, g, p), row = r => h('button.item.skyitem', { onclick: () => open(r.o) }, r.o.img || r.o.v ? pic(r.o, r.o.img ? 'photos' : 'vues', g, 'mini') : h('span.pic.mini.none', icon('star')), h('span.grow', h('b', r.o.title), h('small', `${r.o.sub === r.o.title ? phase(g.age) : r.o.sub}, ${wind(r.az)}`), h('span.fits', badge(r.f), r.o.e ? h('span.fit.eye', 'Œil nu') : '')), h('span.el', gauge(r.alt), h('b', deg(r.alt))));
     // Les planètes ont chacune leur moment : un geste pour y aller.
     const turns = ['venus', 'mars', 'jupiter', 'saturne'].map(k => ({ k, ...highest(k, g, p) })).filter(r => r.alt > 20).sort((a, b) => a.t - b.t);
     function draw() {

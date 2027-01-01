@@ -9,3 +9,4 @@
 - Fleuves et rivières de la carte : [Natural Earth](https://www.naturalearthdata.com/) 1:10 m, domaine public. Position des villes : [GeoNames](https://www.geonames.org/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - Objets du ciel (`app/public/sky/ciel.json`, positions, tailles, magnitudes) : [OpenNGC](https://github.com/mattiaverga/OpenNGC) de Mattia Verga, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Adaptation : sélection, noms français et descriptions. Ce fichier est diffusé sous la même licence.
 - Étoiles et tracés des constellations du même fichier : [d3-celestial](https://github.com/ofrohn/d3-celestial) d'Olaf Frohn, BSD 3 clauses (`d3-celestial-BSD.txt`).
+- Images du ciel : photos libres et cartes de planètes, auteurs et licences dans [`images-du-ciel.md`](images-du-ciel.md).
