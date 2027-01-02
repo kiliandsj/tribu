@@ -27,6 +27,7 @@ export const QUIZZES = [
   ...towns('bzh', 'Bretagne', 'de Bretagne', { near: 6, fold: 25, far: 30 }, { edge: 'de la Bretagne' }),
   ...towns('cda', 'Côtes-d’Armor', 'des Côtes-d’Armor', { near: 3, fold: 12, far: 15 }, { bare: true }),
   ...towns('iev', 'Ille-et-Vilaine', 'd’Ille-et-Vilaine', { near: 3, fold: 12, far: 15 }, { bare: true }),
+  ...towns('pdl', 'Pays de la Loire', 'des Pays de la Loire', { near: 6, fold: 25, far: 30 }, { edge: 'des Pays de la Loire' }),
   flag('fm20', '20 drapeaux du monde', 'Monde', 'Vingt pays connus', 20, 20, { big: true }),
   flag('fm60', '60 drapeaux du monde', 'Monde', 'Soixante au hasard', 60, 60),
   flag('fm', 'Tous les drapeaux du monde', 'Monde', 'Les 197', 197, 160),
