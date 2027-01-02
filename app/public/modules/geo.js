@@ -15,13 +15,15 @@ const ranks = (l, q) => h('ol.ranks', l.map((r, i) => h('li', { class: r.me ? 'm
 
 // ---- La carte : zoom à deux doigts ou à la molette, déplacement, étiquettes ----
 function buildMap(data, layer, onPick, big) {
-  const flat = layer === 'riv' || layer === 'city', items = big ? Object.fromEntries(Object.entries(data[layer]).filter(([, x]) => x.b)) : data[layer], tiles = flat ? [] : data.maps.filter(m => m.id !== 'met' && (m.id !== 'pc' || layer === 'dep')), met = data.maps[0], shapes = {}, roots = {};
+  const wet = layer === 'riv' || layer === 'lac', flat = wet || layer === 'city', items = big ? Object.fromEntries(Object.entries(data[layer]).filter(([, x]) => x.b)) : data[layer], tiles = flat ? [] : data.maps.filter(m => m.id !== 'met' && (m.id !== 'pc' || layer === 'dep')), met = data.maps[0], shapes = {}, roots = {};
   for (const m of [met, ...tiles]) roots[m.id] = s('svg', { viewBox: `0 0 ${m.w} ${m.h}`, class: 'gmap', role: 'group', 'aria-label': TILES[m.id] || (m.id === 'met' ? 'France métropolitaine' : 'Outre-mer') }, s('g', { class: 'gs' }), s('g', { class: 'gl' }));
   // Fleuves et villes se posent sur la carte des régions, en fond.
-  const css = id => layer === 'riv' ? 'gr' : 'gp c' + items[id].c;
+  const css = id => wet ? 'gr' + (layer === 'lac' ? ' pond' : '') : 'gp c' + items[id].c;
   if (flat) for (const it of Object.values(data.reg)) if (it.d[0][0] === 'met') roots.met.firstChild.append(s('path', { d: it.d[0][1], class: 'gp base' }));
-  if (layer === 'riv') for (const [id, it] of Object.entries(items)) {
-    const l = it.l.reduce((a, b) => b.length > a.length ? b : a), way = it.l.map(p => { let x = p[0], y = p[1]; const o = [[x, y]]; for (let i = 2; i < p.length; i += 2) o.push([x += p[i], y += p[i + 1]]); return o; }), mid = way[it.l.indexOf(l)], [x, y] = mid[mid.length >> 1], p = s('path', { d: river(it.l), class: 'gr' }); roots.met.firstChild.append(p); shapes[id] = [{ p, m: 'met', x, y, way }];
+  // Repères pour placer les villes : cours d'eau, routes principales, grands axes.
+  if (layer === 'city') { const g = roots.met.firstChild; for (const it of Object.values(data.riv || {})) if (it.b || data.km < .2) g.append(s('path', { d: river(it.l), class: 'gu wet' })); for (const k of ['n', 'a']) if (data.road?.[k]) g.append(s('path', { d: data.road[k], class: 'gu ' + k })); }
+  if (wet) for (const [id, it] of Object.entries(items)) {
+    const l = it.l.reduce((a, b) => b.length > a.length ? b : a), way = it.l.map(p => { let x = p[0], y = p[1]; const o = [[x, y]]; for (let i = 2; i < p.length; i += 2) o.push([x += p[i], y += p[i + 1]]); return o; }), mid = way[it.l.indexOf(l)], [x, y] = mid[mid.length >> 1], p = s('path', { d: river(it.l), class: css(id) }); roots.met.firstChild.append(p); shapes[id] = [{ p, m: 'met', x, y, way }];
   }
   if (!flat) for (const [id, it] of Object.entries(items)) shapes[id] = it.d.map(([m, d, x, y]) => { const p = s('path', { d, class: 'gp c' + it.c, 'data-id': id }); roots[m].firstChild.append(p); return { p, m, x, y }; });
   roots.met.setAttribute('aria-label', data.title || roots.met.getAttribute('aria-label')); const main = h('div.gmain', { css: { 'aspect-ratio': `${met.w} / ${met.h}` } }, roots.met), reset = h('button.btn.gzoom', { hidden: true, onclick: () => { v = { x: 0, y: 0, k: 1 }; paint(); } }, 'Voir toute la carte'); main.append(reset);
@@ -41,7 +43,7 @@ function buildMap(data, layer, onPick, big) {
     if (pts.size === 1) { if (!moved && Math.hypot(p.x - p.x0, p.y - p.y0) < 9) return; const u = at(0, 0)[2]; if (!moved) { moved = true; return; } v.x -= (p.x - ox) * u; v.y -= (p.y - oy) * u; paint(); return; }
     const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y), cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2; if (pinch) { const u = at(0, 0)[2]; v.x -= (cx - pinch.cx) * u; v.y -= (cy - pinch.cy) * u; zoom(d / pinch.d, cx, cy); } pinch = { d, cx, cy };
   });
-  const end = e => { if (!pts.delete(e.pointerId)) return; pinch = null; if (!pts.size && !moved && e.type === 'pointerup') { const id = layer === 'city' ? at(e.clientX, e.clientY).slice(0, 2).map(Math.round) : layer === 'riv' ? nearest(e.clientX, e.clientY) : hit(e.clientX, e.clientY, roots.met); if (id) onPick(id); } }; main.addEventListener('pointerup', end); main.addEventListener('pointercancel', end);
+  const end = e => { if (!pts.delete(e.pointerId)) return; pinch = null; if (!pts.size && !moved && e.type === 'pointerup') { const id = layer === 'city' ? at(e.clientX, e.clientY).slice(0, 2).map(Math.round) : wet ? nearest(e.clientX, e.clientY) : hit(e.clientX, e.clientY, roots.met); if (id) onPick(id); } }; main.addEventListener('pointerup', end); main.addEventListener('pointercancel', end);
   if (strip) strip.addEventListener('click', e => { const t = e.target.closest('.gtile'); if (!t) return; const id = t.dataset.m === 'pc' ? hit(e.clientX, e.clientY, t) : Object.keys(shapes).find(k => shapes[k][0].m === t.dataset.m); if (id) onPick(id); });
   const cut = n => { const w = n.split(/(?<=[-\s])/), o = ['']; for (const x of w) if ((o.at(-1) + x).length > 12 && o.at(-1)) o.push(x); else o[o.length - 1] += x; return o; };
   const put = (...k) => { roots.met.lastChild.append(...k); return k[0]; };
@@ -50,7 +52,7 @@ function buildMap(data, layer, onPick, big) {
   // Villes et cours d'eau : la place de chaque nom est calculée d'avance (france.json), aucun n'en recouvre un autre.
   // Une réponse (tip) s'écrit en plus grand, du côté laissé libre par l'épingle.
   const flatLabel = (id, cls = '', from) => {
-    const it = items[id], tip = cls.includes('tip'), water = layer === 'riv', z = data.sz[layer][big ? 1 : 0] * (tip ? 1.3 : 1), [tx, ty, side] = (big && it.t1) || it.t, x = water ? tx : it.x, y = water ? ty : it.y;
+    const it = items[id], tip = cls.includes('tip'), water = wet, z = data.sz[layer][big ? 1 : 0] * (tip ? 1.3 : 1), [tx, ty, side] = (big && it.t1) || it.t, x = water ? tx : it.x, y = water ? ty : it.y;
     const t = s('text', { class: 'gf ' + cls + (it.h && !big && !tip ? ' later' : ''), 'font-size': z, x: water ? 0 : tx, y: water ? z * .35 : ty, 'text-anchor': (!water && !tip && side) || null }, it.n), g = s('g', { transform: `translate(${x} ${y})` }, t); put(g); const w = t.getComputedTextLength();
     const lo = (v.x - x) * v.k + 20, hi = (v.x + met.w / v.k - x) * v.k - 20, top = (v.y - y) * v.k, low = (v.y + met.h / v.k - y) * v.k, slide = a => Math.max(lo, Math.min(hi - w, a));
     if (water) t.setAttribute('x', tip ? slide(-w / 2) : -w / 2);
@@ -71,7 +73,7 @@ function pinner(map, ok, q) {
   return { button, place(at) { if (button.dataset.off) return; here = at; p?.remove(); p = map.pin(...at, 'mine'); button.disabled = false; }, next() { here = p = null; delete button.dataset.off; button.disabled = true; },
     show(id, km, points, ask) { button.dataset.off = 1; const [, x, y] = /\((\S+) (\S+)\)/.exec(p.getAttribute('transform')); map.see(id); map.link(x, y, id); map.dot(id, km <= nearOf(q) ? 'k0' : km <= farOf(q) ? 'k1' : 'k3'); map.label(id, 'tip', [+x, +y]); ask.classList.add(km <= farOf(q) ? 'ok' : 'ko'); ask.querySelector('.gap').replaceChildren(h('b', `${num(km)} km`), ` +${points}`); } };
 }
-const shape = layer => layer === 'dep' ? 'six' : layer === 'reg' ? '' : layer === 'city' || layer === 'riv' ? 'flat' : 'flags';
+const shape = layer => layer === 'dep' ? 'six' : layer === 'reg' ? '' : ['city', 'riv', 'lac'].includes(layer) ? 'flat' : 'flags';
 const what = (q, it) => q.layer === 'cap' ? it.p : q.layer === 'flag' ? 'Quel pays ?' : 'D’où vient-il ?';
 
 async function play(host, ctx) {
@@ -81,13 +83,13 @@ async function play(host, ctx) {
   const bar = h('i'), score = h('b'), stats = h('div.gstats', h('div.track', bar), score);
   const lives = () => h('span.lives', { 'aria-label': `${3 - (miss[run.ids[i]] || 0)} essais` }, [0, 1, 2].map(k => h('i', { class: k < 3 - (miss[run.ids[i]] || 0) ? 'on' : '' })));
   function question() { if (i >= run.ids.length) { finish(); return; } if (mode.id !== 'facile' && !drill) { map.wipe(); map.clear(); } lock = false; draw(); }
-  function draw(msg) { if (city) pins.next(); ask.className = 'ask'; ask.replaceChildren(h('small', `${i + 1} / ${run.ids.length}`), h('h1', flags ? what(quiz, map.items[run.ids[i]]) : map.items[run.ids[i]].n), city ? h('p.gap', '\u00a0') : lives()); if (flags) map.ask(run.ids[i], run.key); bar.style.width = i / run.ids.length * 100 + '%'; score.textContent = `${num(total)} pts`; side.replaceChildren(stats, city ? pins.button : '', h('p.help', msg || (city ? i ? '' : `Pose l’épingle, déplace-la d’un autre toucher, puis valide. À moins de ${nearOf(quiz)} km : 100 points.` : '') || (i || miss[run.ids[0]] ? '' : quiz.layer === 'dep' ? 'Touche le bon endroit. Deux doigts pour zoomer.' : quiz.layer === 'riv' ? 'Touche le bon cours d’eau.' : flags ? quiz.layer === 'cap' ? 'Quelle est sa capitale ?' : '' : 'Touche le bon endroit sur la carte.'))); }
+  function draw(msg) { if (city) pins.next(); ask.className = 'ask'; ask.replaceChildren(h('small', `${i + 1} / ${run.ids.length}`), h('h1', flags ? what(quiz, map.items[run.ids[i]]) : map.items[run.ids[i]].n), city ? h('p.gap', '\u00a0') : lives()); if (flags) map.ask(run.ids[i], run.key); bar.style.width = i / run.ids.length * 100 + '%'; score.textContent = `${num(total)} pts`; side.replaceChildren(stats, city ? pins.button : '', h('p.help', msg || (city ? i ? '' : `Pose l’épingle, déplace-la d’un autre toucher, puis valide. À moins de ${nearOf(quiz)} km : 100 points.` : '') || (i || miss[run.ids[0]] ? '' : quiz.layer === 'dep' ? 'Touche le bon endroit. Deux doigts pour zoomer.' : quiz.layer === 'riv' ? 'Touche le bon cours d’eau. Deux doigts pour zoomer.' : quiz.layer === 'lac' ? 'Touche le bon lac. Deux doigts pour zoomer.' : flags ? quiz.layer === 'cap' ? 'Quelle est sa capitale ?' : '' : 'Touche le bon endroit sur la carte.'))); }
   function confirm([x, y]) {
     if (lock || over) return; lock = true; const id = run.ids[i], km = Math.round(Math.hypot(x - data.city[id].x, y - data.city[id].y) * data.km), p = cityPoints(km, quiz); laid[id] = [x, y]; if (km > farOf(quiz)) miss[id] = km; total += p; score.textContent = `${num(total)} pts`; pins.show(id, km, p, ask);
     later(() => { i++; map.clear(); found(); question(); }, km > farOf(quiz) ? 2300 : 1500);
   }
   function pick(id) {
-    if (over && (flags || quiz.layer === 'riv')) return;
+    if (over && (flags || quiz.layer === 'riv' || quiz.layer === 'lac')) return;
     if (over) { map.clear(); map.label(id, 'tip'); side.querySelector('.help')?.replaceChildren(`${map.items[id].n}${quiz.layer === 'dep' ? `, ${id}, ${data.reg[map.items[id].r].n}` : ''}`); return; }
     if (lock) return; const want = run.ids[i], n = miss[want] || 0, name = () => flags && ask.querySelector('h1').replaceChildren(map.items[want].n);
     if (id === null) { lock = true; miss[want] = 3; draw(); name(); ask.classList.add('ko'); later(() => { i++; question(); }, 1900); return; }
@@ -98,7 +100,7 @@ async function play(host, ctx) {
   }
   const found = () => !flags && (mode.id === 'facile' || drill) && run.ids.slice(0, i).forEach(id => city ? (map.dot(id, 'k0'), map.label(id)) : map.label(id, '', quiz.layer === 'dep' ? id : undefined));
   async function finish() {
-    over = true; lock = true; map.reset(); map.none('blank'); map.wipe(); map.clear(); map.all('done'); if (flags) map.bilan(run.ids, miss); else for (const id of run.ids) if (city) map.dot(id, miss[id] ? 'k3' : 'k0'); else map.mark(id, 'k' + (miss[id] || 0)); if (city || quiz.layer === 'riv') run.ids.forEach(id => map.label(id, miss[id] ? 'no' : '')); if (quiz.layer === 'reg') run.ids.forEach(id => map.label(id)); bar.style.width = '100%';
+    over = true; lock = true; map.reset(); map.none('blank'); map.wipe(); map.clear(); map.all('done'); if (flags) map.bilan(run.ids, miss); else for (const id of run.ids) if (city) map.dot(id, miss[id] ? 'k3' : 'k0'); else map.mark(id, 'k' + (miss[id] || 0)); if (city || quiz.layer === 'riv' || quiz.layer === 'lac') run.ids.forEach(id => map.label(id, miss[id] ? 'no' : '')); if (quiz.layer === 'reg') run.ids.forEach(id => map.label(id)); bar.style.width = '100%';
     const wrong = run.ids.filter(id => miss[id]), again = act(async () => begin(await api('POST', '/geo/start', { quiz: quiz.id, mode: mode.id }))), errs = city ? 0 : Object.values(miss).reduce((a, n) => a + Math.min(3, n), 0); time.textContent = '';
     // En tête, une seule chose à lire : le record s'il y en a un, puis le score.
     const headline = r => {
@@ -110,7 +112,7 @@ async function play(host, ctx) {
     let r = null; if (!drill) { try { r = await api('POST', '/geo/finish', city ? { key: run.key, pins: laid } : { key: run.key, misses: miss }); } catch (e) { if (dead) return; oops(e); if (e.offline) { side.replaceChildren(h('p', 'Le score n’a pas pu être envoyé.'), h('button.btn.main', { onclick: act(finish) }, 'Réessayer')); return; } } if (dead) return; if (r) headline(r); }
     const me = r ? r.board.findIndex(x => x.me) + 1 : 0;
     side.replaceChildren(h('div.gend', r && gainCard(SELF, r.gain, true), h('div.acts', h('button.btn.main.wide', { onclick: again }, 'Rejouer'), wrong.length > 0 && h('button.btn.wide', { onclick: () => begin({ key: Date.now(), ids: wrong.sort(() => Math.random() - .5) }, true) }, city ? `Revoir ${plural(wrong.length, 'ville')}` : wrong.length > 1 ? `Réviser mes ${wrong.length} erreurs` : 'Réviser mon erreur')),
-      quiz.layer === 'dep' && h('p.help', 'Touche la carte pour lire un nom.'), !quiz.big && city && run.ids.some(id => map.items[id].h) && h('p.help', 'Zoome pour lire tous les noms.'), r?.board.length > 1 && h('details.grank', h('summary', me === 1 ? 'Tu es en tête du classement' : `Tu es ${me}e sur ${r.board.length} au classement`, icon('down')), ranks(r.board, quiz))));
+      quiz.layer === 'dep' && h('p.help', 'Touche la carte pour lire un nom.'), !quiz.big && run.ids.some(id => map.items[id].h) && h('p.help', 'Zoome pour lire tous les noms.'), r?.board.length > 1 && h('details.grank', h('summary', me === 1 ? 'Tu es en tête du classement' : `Tu es ${me}e sur ${r.board.length} au classement`, icon('down')), ranks(r.board, quiz))));
   }
   function begin(n, d = false) { timers.forEach(clearTimeout); timers = []; run = n; drill = d; i = 0; miss = {}; laid = {}; total = 0; over = false; t0 = Date.now(); map.none('done'); map.wipe(); map.clear(); map.reset(); if (flags) map.begin(); if (mode.id === 'expert' && !d) map.all('blank'); question(); }
   const tick = setInterval(() => { if (!over && t0) time.textContent = clock((Date.now() - t0) / 1000); }, 500), enter = e => { if (city && e.key === 'Enter' && !document.querySelector('dialog') && e.target.tagName !== 'BUTTON') pins.button.click(); }, stop = () => { dead = true; timers.forEach(clearTimeout); map.stop?.(); clearInterval(tick); document.removeEventListener('keydown', enter); fs.off(); };
@@ -163,7 +165,7 @@ async function lobby(host, ctx) {
       h('div', chips(levels, x => x.id === mode, x => x.name, x => { mode = x.id; }), h('p.muted', m.desc)), h('button.btn.main.wide', { onclick: () => { ctx.store.set('geo', { quiz, mode }); ctx.go('carte/jouer'); } }, icon('play'), 'Jouer'));
     rec.replaceChildren(h('h2.sec', 'Records', h('small', `${q.name}, ${m.name.toLowerCase()}`)), b.length ? fold(ranks(b, q)) : h('p.muted', 'Personne n’a encore joué cette carte à ce niveau.'));
   }
-  draw(); host.append(ctx.page('Géographie', { back: ctx.gamesOnly() ? '' : 'jeux', aside: [gameLevel(SELF, d.xp, true), rec, recent('geo'), h('p.muted', 'Contours : IGN, Admin Express, édition 2018. Outre-mer et petite couronne sont agrandis. Cours d’eau : Natural Earth. Villes : GeoNames. Drapeaux : flag-icons, circle-flags et region-flags. Ceux des provinces sont traditionnels, sans valeur officielle.')] }, box));
+  draw(); host.append(ctx.page('Géographie', { back: ctx.gamesOnly() ? '' : 'jeux', aside: [gameLevel(SELF, d.xp, true), rec, recent('geo'), h('p.muted', 'Contours : IGN, Admin Express, édition 2018. Outre-mer et petite couronne sont agrandis. Routes : IGN Route 500 (1999) et Natural Earth, avec des écarts possibles. Cours d’eau : BD Topage et Natural Earth. Villes : GeoNames. Drapeaux : flag-icons, circle-flags et region-flags. Ceux des provinces sont traditionnels, sans valeur officielle.')] }, box));
 }
 export default {
   ...SELF, id: 'geo', path: 'carte', icon: 'map', color: 'amber',

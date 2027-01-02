@@ -10,7 +10,7 @@ exec(`CREATE TABLE IF NOT EXISTS geo_run(user_id INTEGER PRIMARY KEY REFERENCES 
 CREATE TABLE IF NOT EXISTS geo_games(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users ON DELETE CASCADE, quiz TEXT NOT NULL, mode TEXT NOT NULL, points INTEGER NOT NULL, errors INTEGER NOT NULL, seconds INTEGER NOT NULL, day TEXT NOT NULL, at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS geo_user ON geo_games(user_id,quiz,mode);`);
 addColumn('geo_games', "missed TEXT NOT NULL DEFAULT ''");
-const MAPS = Object.fromEntries(['france', 'bzh', 'cda', 'iev', 'drapeaux'].map(f => [f, withCapitals(JSON.parse(readFileSync(new URL(`../../public/maps/${f}.json`, import.meta.url), 'utf8')))])), mapOf = q => MAPS[q.map || 'france'], itemsOf = q => mapOf(q)[q.layer], POOLS = Object.fromEntries(QUIZZES.map(q => [q.id, poolOf(mapOf(q), q)]));
+const MAPS = Object.fromEntries(['france', 'bzh', 'cda', 'iev', 'pdl', 'monde', 'drapeaux'].map(f => [f, withCapitals(JSON.parse(readFileSync(new URL(`../../public/maps/${f}.json`, import.meta.url), 'utf8')))])), mapOf = q => MAPS[q.map || 'france'], itemsOf = q => mapOf(q)[q.layer], POOLS = Object.fromEntries(QUIZZES.map(q => [q.id, poolOf(mapOf(q), q)]));
 for (const q of QUIZZES) if (POOLS[q.id].length < q.count) throw new Error('Carte incomplète : ' + q.id);
 // Distance en kilomètres entre l'épingle et la ville ; sans épingle valable, la réponse ne compte pas.
 const away = (q, id, at) => { const c = itemsOf(q)[id]; return Array.isArray(at) && at.length === 2 && at.every(Number.isFinite) ? Math.hypot(at[0] - c.x, at[1] - c.y) * mapOf(q).km : 2000; };
@@ -31,11 +31,12 @@ const badges = [
   { id: 'gfm', name: 'Tour du monde', desc: 'Terminer les 197 drapeaux du monde', icon: 'star', xp: 75, goal: 1, n: u => played(u, `quiz='fm'`) },
   { id: 'gcap', name: 'Globe-trotteur', desc: 'Vingt capitales du monde sans erreur, en Classique ou Sans choix', icon: 'check', xp: 25, goal: 1, n: u => played(u, `quiz='cm20' AND mode<>'facile' AND errors=0`) },
   { id: 'gcm', name: 'Ambassadeur', desc: 'Terminer les 195 capitales du monde', icon: 'crown', xp: 75, goal: 1, n: u => played(u, `quiz='cm'`) },
+  { id: 'geau', name: 'Les pieds dans l’eau', desc: 'Trouver les douze cours d’eau des Côtes-d’Armor sans erreur', icon: 'check', xp: 25, goal: 1, n: u => played(u, `quiz='cdar12' AND errors=0`) },
   { id: 'gsf', name: 'Boussole interne', desc: 'Vingt départements sans frontières, sans erreur', icon: 'target', xp: 100, goal: 1, n: u => played(u, `quiz='dep20' AND mode='expert' AND errors=0`) },
 ];
 const AGAIN = 2; // au-delà, la même carte rapporte moitié moins ce jour-là
 const history = (uid, before, n) => all('SELECT * FROM geo_games WHERE user_id=? AND at<? ORDER BY at DESC LIMIT ?', uid, before, n).map(r => { const q = QUIZZES.find(q => q.id === r.quiz), m = modesOf(q).find(m => m.id === r.mode); return { at: r.at, title: `${q.name}, ${m.name.toLowerCase()}`, text: `${Math.round(r.points / q.count)} %, ${slips(r.quiz, r.errors)}, ${Math.floor(r.seconds / 60)} min ${String(r.seconds % 60).padStart(2, '0')}`, good: r.points === 100 * q.count ? 1 : 0, more: r.missed ? { text: 'À revoir : ' + r.missed + '.' } : null }; });
-const rules = [...QUIZZES.map(q => [q.name, q.xp]), ['Découverte', '−20 %'], ['Sans frontières, sans choix', '+30 %'], ['Erreurs et distances', 'selon les points perdus'], ['Adversaires battus dans l’Arène', 'jusqu’à +30 %'], ['Même carte plus de deux fois par jour', 'moitié moins']];
+const rules = [...QUIZZES.map(q => [q.name, q.xp]), ['Découverte', '−20 %'], ['Sans frontières, sans repères, sans choix', '+30 %'], ['Erreurs et distances', 'selon les points perdus'], ['Adversaires battus dans l’Arène', 'jusqu’à +30 %'], ['Même carte plus de deux fois par jour', 'moitié moins']];
 const shuffled = q => { const l = [...POOLS[q.id]]; for (let i = l.length - 1; i > 0; i--) { const j = randomInt(i + 1); [l[i], l[j]] = [l[j], l[i]]; } return l.slice(0, q.count); };
 // ---- Arène : mêmes lieux dans le même ordre, chacun à son rythme. Les points d'abord, puis le temps ----
 const pts = p => p.data.m.reduce((s, n) => s + POINTS[Math.min(3, n)], 0) - (p.done ? 0 : POINTS[Math.min(3, p.data.m.at(-1))]);
