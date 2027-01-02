@@ -1,5 +1,6 @@
 // Mot caché : un mot du jour commun, et des mots à volonté. Le mot à trouver ne quitte jamais le serveur avant la fin.
 import { readFileSync } from 'node:fs';
+import { FORMS, PROPER, unknown } from '../dico.js';
 import { randomInt } from 'node:crypto';
 import { all, get, run, exec, tx, addColumn } from '../db.js';
 import { need, defineModule, closeTo } from '../core.js';
@@ -13,7 +14,7 @@ CREATE INDEX IF NOT EXISTS word_log_user ON word_log(user_id);`);
 
 addColumn('word_log', "guesses TEXT NOT NULL DEFAULT ''");
 const [answers, others] = readFileSync(new URL('../data/mots.txt', import.meta.url), 'utf8').trim().split('\n').map(l => l.split(' '));
-const NICE = new Map(answers.map(w => [plain(w), w])), KNOWN = new Set([...NICE.keys(), ...others]), BY = Object.fromEntries(LENGTHS.map(n => [n, [...NICE.keys()].filter(w => w.length === n)]));
+const NICE = new Map(answers.map(w => [plain(w), w])), KNOWN = new Set([...NICE.keys(), ...[...others, ...FORMS.keys()].filter(w => !PROPER.has(w))]), BY = Object.fromEntries(LENGTHS.map(n => [n, [...NICE.keys()].filter(w => w.length === n)]));
 // De plus en plus long au fil de la semaine, du dimanche (8 lettres) au samedi.
 const WEEK = [8, 5, 5, 6, 6, 7, 7];
 export function dailyWord(day) { const n = Math.round(Date.parse(day + 'T00:00:00Z') / 864e5), l = BY[WEEK[new Date(day + 'T00:00:00Z').getUTCDay()]]; return l[(n * 7919 + 311) % l.length]; }
@@ -51,7 +52,7 @@ const mmss = ms => `${Math.floor(ms / 6e4)} min ${String(Math.floor(ms / 1000) %
 const arena = {
   choices: LENGTHS.map(n => [String(n), `${n} lettres`]), first: '6', minutes: 10, setup: n => { const l = BY[Number(n)], day = dailyWord(today()); let w; do w = l[randomInt(l.length)]; while (w === day); return { word: w }; }, seat: () => ({ w: [], ok: false }),
   play(d, p, { body, now }) {
-    const w = plain(body.word || ''); need(/^[a-z]+$/.test(w) && w.length === d.word.length, 400, `Il faut ${d.word.length} lettres.`); if (!KNOWN.has(w)) return { idle: true, refused: 'Mot absent du dictionnaire' }; if (p.data.w.includes(w)) return { idle: true, refused: 'Mot déjà essayé' };
+    const w = plain(body.word || ''); need(/^[a-z]+$/.test(w) && w.length === d.word.length, 400, `Il faut ${d.word.length} lettres.`); if (!KNOWN.has(w)) return { idle: true, refused: unknown(w) }; if (p.data.w.includes(w)) return { idle: true, refused: 'Mot déjà essayé' };
     p.data.w.push(w); p.data.ok = w === d.word; if (p.data.ok || p.data.w.length >= TRIES) p.done = now; return { ok: true };
   },
   look: (d, p, { over }) => ({ len: d.word.length, rows: p.data.w.map(w => ({ w, m: marks(w, d.word) })), hints: {}, done: p.done || over ? { solved: p.data.ok } : null, word: p.done || over ? NICE.get(d.word) || d.word : null }),
@@ -91,6 +92,6 @@ W('POST', '/api/word/:slot/:action', ({ user, p, body }) => {
     save({ hints: [...list(g.hints), free[Math.floor(Math.random() * free.length)]].join(' ') }); return view(g, user);
   }
   need(p.action === 'guess', 404, 'Action inconnue.'); const w = plain(body.word || ''); need(/^[a-z]+$/.test(w) && w.length === g.word.length, 400, `Il faut ${g.word.length} lettres.`);
-  if (!KNOWN.has(w)) return { ...view(g, user), refused: 'Mot absent du dictionnaire' }; if (list(g.guesses).includes(w)) return { ...view(g, user), refused: 'Mot déjà essayé' };
+  if (!KNOWN.has(w)) return { ...view(g, user), refused: unknown(w) }; if (list(g.guesses).includes(w)) return { ...view(g, user), refused: 'Mot déjà essayé' };
   save({ guesses: [...list(g.guesses), w].join(' ') }); return w === g.word || list(g.guesses).length >= TRIES ? finish(w === g.word) : view(g, user);
 });

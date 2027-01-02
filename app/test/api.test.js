@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process'; import { mkdtempSync } from 'node:fs
 import { Chess } from '../public/vendor/chess.js';
 import { need, levelOf, progress } from '../public/shared/levels.js';
 import { marks, plain } from '../public/shared/word.js';
+import { FORMS, PROPER, unknown } from '../server/dico.js';
 import { generate, rate, countSolutions, LEVELS } from '../public/shared/sudoku.js';
 const PORT = 8123, U = `http://127.0.0.1:${PORT}`; const DIR = mkdtempSync(join(tmpdir(), 'tribu-')), G = 'http://127.0.0.1:8124'; let srv;
 class C { constructor(ip, base = U) { this.ip = ip; this.base = base; } async r(m, p, b, h = {}) { const r = await fetch(this.base + '/api' + p, { method: m, headers: { 'X-Tribu': '1', 'X-Forwarded-For': this.ip, Cookie: this.c || '', ...h }, body: b && JSON.stringify(b) }); const c = r.headers.get('set-cookie'); if (c) this.c = c.split(';')[0]; return { s: r.status, d: await r.json() }; }
@@ -96,6 +97,10 @@ test('géographie : cartes complètes, points, records', async () => {
   const riv = await A.ok('POST', '/geo/start', { quiz: 'riv', mode: 'normal' }); assert.equal(riv.ids.length, 12); assert.ok(riv.ids.includes('loire') && !riv.ids.includes('marne'));
   const map = JSON.parse(readFileSync(new URL('../public/maps/france.json', import.meta.url), 'utf8')), v = await A.ok('POST', '/geo/start', { quiz: 'city', mode: 'normal' }), pins = Object.fromEntries(v.ids.map(i => [i, [map.city[i].x, map.city[i].y]])); assert.equal(v.ids.length, 20);
   pins[v.ids[0]][0] += 100 / map.km; delete pins[v.ids[1]]; pins[v.ids[2]] = ['x', null]; await new Promise(r => setTimeout(r, 10050)); const w = await A.ok('POST', '/geo/finish', { key: v.key, pins }); assert.equal(w.points, 1737); assert.equal(w.errors, 205); assert.equal(w.gain.lines.find(l => l[0] === 'Distances')[1], -3); assert.equal((await A.ok('POST', '/geo/start', { quiz: 'dep', mode: 'facile' })).ids.length, 101);
+});
+test('dictionnaire : conjugaisons acceptées, noms propres refusés en clair', () => {
+  for (const w of ['chantates', 'bouillez', 'nagerions']) assert.ok(FORMS.has(w), w);
+  for (const w of ['lyon', 'berlin', 'nantes']) { assert.ok(PROPER.has(w) && !FORMS.has(w), w); assert.match(unknown(w), /noms propres/); } for (const w of ['paris', 'pierre', 'rose', 'tours']) assert.ok(!PROPER.has(w), w); assert.match(unknown('xqzt'), /absent/);
 });
 test('mot le plus long : tirage, série, dictionnaire', async () => {
   const E = new C('8.8.4.4'); await E.ok('POST', '/login', { name: 'Eve', code: '482913' }); await B.no(403, 'GET', '/long');

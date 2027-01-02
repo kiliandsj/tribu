@@ -1,5 +1,6 @@
 // Mot le plus long : neuf lettres, une minute. Tirage du jour, séries, et parties dans l'Arène.
 import { readFileSync } from 'node:fs';
+import { FORMS, PROPER, unknown } from '../dico.js';
 import { randomInt } from 'node:crypto';
 import { all, get, run, exec, tx } from '../db.js';
 import { need, id, defineModule, closeTo } from '../core.js';
@@ -15,7 +16,7 @@ const SIZE = 9, ROUNDS = 5, SOLO = 6e4, GROUP = 45e3, PAUSE = 13e3, LATE = 700;
 // ---- Dictionnaire et tirages ----
 const [seedLine, wordLine] = readFileSync(new URL('../data/lettres.txt', import.meta.url), 'utf8').trim().split('\n'), SEEDS = seedLine.split(' ');
 const mask = w => { let m = 0; for (let i = 0; i < w.length; i++) m |= 1 << (w.charCodeAt(i) - 97); return m; };
-const WORDS = wordLine.split(' ').map(x => { const hidden = x[0] === '!', show = hidden ? x.slice(1) : x, w = plain(show); return { w, show, hidden, m: mask(w) }; }), DICT = new Map(WORDS.map(x => [x.w, x])); // triés par longueur, puis par fréquence
+const WORDS = wordLine.split(' ').map(x => { const hidden = x[0] === '!', show = hidden ? x.slice(1) : x, w = plain(show); return { w, show, hidden, m: mask(w) }; }).filter(x => !PROPER.has(x.w)), DICT = new Map(WORDS.map(x => [x.w, x])); // triés par longueur, puis par fréquence
 const fits = (w, letters) => { const l = [...letters]; for (const c of w) { const i = l.indexOf(c); if (i < 0) return false; l.splice(i, 1); } return true; };
 const memo = new Map();
 export function solve(letters) { // le meilleur du tirage : les mots les plus longs, les plus courants d'abord
@@ -29,8 +30,8 @@ export function draw(rand = n => randomInt(n)) {
 }
 function dailyDraw(day) { let s = Math.round(Date.parse(day + 'T00:00:00Z') / 864e5) * 48271 % 2147483647; for (let i = 0; i < 5; i++) s = s * 16807 % 2147483647; return draw(n => (s = s * 16807 % 2147483647) % n); }
 // Vérifie un mot proposé ; renvoie un refus en clair, ou null.
-const refusal = (w, letters, have) => w.length < 3 ? 'Trois lettres minimum' : !fits(w, letters) ? 'Lettres non disponibles' : !DICT.has(w) ? 'Mot absent du dictionnaire' : have.includes(w) ? 'Mot déjà proposé' : null;
-const longest = l => l.reduce((a, w) => w.length > a.length ? w : a, ''), show = w => DICT.get(w)?.show || w, sorted = l => [...l].sort((a, b) => b.length - a.length).map(show);
+const refusal = (w, letters, have) => w.length < 3 ? 'Trois lettres minimum' : !fits(w, letters) ? 'Lettres non disponibles' : !DICT.has(w) && !FORMS.has(w) ? unknown(w) : have.includes(w) ? 'Mot déjà proposé' : null;
+const longest = l => l.reduce((a, w) => w.length > a.length ? w : a, ''), show = w => DICT.get(w)?.show || FORMS.get(w) || w, sorted = l => [...l].sort((a, b) => b.length - a.length).map(show);
 const clean = b => { const w = plain(b.word || ''); need(/^[a-z]{1,9}$/.test(w), 400, 'Mot invalide.'); return w; };
 
 const num = (sql, ...a) => get(sql, ...a)?.n || 0, count = (uid, w) => num(`SELECT count(*) n FROM long_games WHERE user_id=? AND ended IS NOT NULL AND ${w}`, uid);
@@ -50,7 +51,7 @@ const badges = [
 ];
 const XP = { jour: 10, serie: 50, arena: 45 }, DAILY = 30;
 const rules = [['Tirage du jour', `jusqu’à ${XP.jour}, +${DAILY}`], ['Série de cinq tirages', 'jusqu’à ' + XP.serie], ['Dans l’Arène', 'jusqu’à ' + XP.arena], ['Adversaires battus', 'jusqu’à +30 %'], ['Lettres manquées', 'réduisent le gain']];
-const lines = (label, x, points, max) => { const r = max ? (points / max) ** 2 : 0; return [[label, x], ['Lettres manquées', -x * (1 - r)]]; };
+const lines = (label, x, points, max) => { const r = max ? Math.min(1, points / max) ** 2 : 0; return [[label, x], ['Lettres manquées', -x * (1 - r)]]; };
 
 function history(uid, before, n) {
   const solo = all('SELECT * FROM long_games WHERE user_id=? AND ended IS NOT NULL AND ended<? ORDER BY ended DESC LIMIT ?', uid, before, n).map(g => { const w = JSON.parse(g.words); return { at: g.ended, title: g.kind === 'jour' ? 'Tirage du jour' : 'Série de cinq tirages', text: `${g.points} lettres sur ${g.max}`, good: g.points >= g.max ? 1 : 0, more: { draws: JSON.parse(g.draws).map((d, i) => ({ letters: d, mine: show(longest(w[i] || [])), best: solve(d).best[0] })) } }; });
@@ -71,10 +72,10 @@ const arena = {
   look(d, p, { start, now, over }) {
     const round = over ? ROUNDS - 1 : Math.min(ROUNDS - 1, Math.floor((now - start) / STEP)), t = start + round * STEP, play = !over && now < t + GROUP, k = closed(start, now, over);
     return { phase: play ? 'play' : 'recap', sealed: !play && !over && now > t + GROUP + LATE, round, n: ROUNDS, letters: d.draws[round], until: over ? null : play ? t + GROUP : t + STEP, span: GROUP, words: play ? sorted(p.data.w[round]) : [],
-      results: d.draws.slice(0, k).map((x, i) => ({ letters: x, mine: show(longest(p.data.w[i])), len: longest(p.data.w[i]).length, max: solve(x).len, best: solve(x).best })) };
+      results: d.draws.slice(0, k).map((x, i) => ({ letters: x, mine: show(longest(p.data.w[i])), len: longest(p.data.w[i]).length, max: Math.max(solve(x).len, longest(p.data.w[i]).length), best: solve(x).best })) };
   },
   turn: (d, p, i) => { const w = longest(p.data.w[i]); return { text: show(w), points: w.length }; },
-  rate(d, p, { start, now, over }) { const k = closed(start, now, over), n = tally(p, k), cur = over || k > ROUNDS - 1 ? 0 : longest(p.data.w[k]).length; return { sort: [n], value: `${n} lettre${n > 1 ? 's' : ''}`, note: over ? `${d.draws.filter((x, i) => longest(p.data.w[i]).length === solve(x).len).length} sur ${ROUNDS} au maximum` : cur ? `mot de ${cur} lettres` : null }; },
+  rate(d, p, { start, now, over }) { const k = closed(start, now, over), n = tally(p, k), cur = over || k > ROUNDS - 1 ? 0 : longest(p.data.w[k]).length; return { sort: [n], value: `${n} lettre${n > 1 ? 's' : ''}`, note: over ? `${d.draws.filter((x, i) => longest(p.data.w[i]).length >= solve(x).len).length} sur ${ROUNDS} au maximum` : cur ? `mot de ${cur} lettres` : null }; },
   reward: (d, p) => lines('Cinq tirages', XP.arena, tally(p, ROUNDS), d.draws.reduce((s, x) => s + solve(x).len, 0)),
 };
 const L = defineModule({ id: 'long', name: 'Mot le plus long', game: true, badges, rules, history, arena, home: u => { const d = dayGame(u.id); return { daily: d?.ended ? { points: d.points, max: d.max } : null, days: streaks(u.id).now }; } });
@@ -86,7 +87,7 @@ function board(u) { const near = closeTo(u); return all(`SELECT g.*, u.name, u.i
 function view(g, u, extra = {}) {
   const draws = JSON.parse(g.draws), words = JSON.parse(g.words), now = Date.now(), over = !!g.ended, closed = over || !g.until || now > g.until + LATE, k = over ? draws.length : closed ? g.round + 1 : g.round;
   return { id: g.id, kind: g.kind, n: draws.length, round: g.round, phase: over ? 'over' : closed ? 'recap' : 'play', letters: draws[Math.min(g.round, draws.length - 1)], until: closed ? null : g.until, now, words: sorted(words[g.round] || []),
-    results: draws.slice(0, k).map((d, i) => ({ letters: d, mine: show(longest(words[i] || [])), len: longest(words[i] || []).length, max: solve(d).len, best: solve(d).best })), points: over ? g.points : words.reduce((s, w) => s + longest(w).length, 0), max: draws.slice(0, k).reduce((s, d) => s + solve(d).len, 0), board: over && g.kind === 'jour' && g.day === today() ? board(u) : null, ...extra };
+    results: draws.slice(0, k).map((d, i) => ({ letters: d, mine: show(longest(words[i] || [])), len: longest(words[i] || []).length, max: Math.max(solve(d).len, longest(words[i] || []).length), best: solve(d).best })), points: over ? g.points : words.reduce((s, w) => s + longest(w).length, 0), max: draws.slice(0, k).reduce((s, d) => s + solve(d).len, 0), board: over && g.kind === 'jour' && g.day === today() ? board(u) : null, ...extra };
 }
 function begin(u, kind, draws) { const w = JSON.stringify(draws.map(() => [])), gid = Number(run('INSERT INTO long_games(user_id,kind,day,draws,words,until) VALUES(?,?,?,?,?,?)', u.id, kind, today(), JSON.stringify(draws), w, Date.now() + SOLO).lastInsertRowid); return get('SELECT * FROM long_games WHERE id=?', gid); }
 function finish(g, u) {
@@ -100,7 +101,7 @@ function finish(g, u) {
 const tidy = (g, u) => { if (g && !g.ended && g.kind === 'jour' && Date.now() > g.until + LATE) finish(g, u); return g; };
 
 L('GET', '/api/long', ({ user }) => {
-  const d = tidy(dayGame(user.id), user), s = get(`SELECT * FROM long_games WHERE user_id=? AND kind='serie' AND ended IS NULL ORDER BY id DESC LIMIT 1`, user.id), r = get('SELECT max(points*1000/max) n FROM long_games WHERE user_id=? AND kind=\'serie\' AND ended IS NOT NULL', user.id).n;
+  const d = tidy(dayGame(user.id), user), s = get(`SELECT * FROM long_games WHERE user_id=? AND kind='serie' AND ended IS NULL ORDER BY id DESC LIMIT 1`, user.id), r = get('SELECT max(min(points,max)*1000/max) n FROM long_games WHERE user_id=? AND kind=\'serie\' AND ended IS NOT NULL', user.id).n;
   return { xp: gameXp(user.id, 'long'), daily: d ? d.ended ? { points: d.points, max: d.max, word: show(longest(JSON.parse(d.words)[0])) } : { live: true } : null, days: streaks(user.id).now, board: board(user), serie: s ? { id: s.id, round: s.round + 1 } : null, series: count(user.id, `kind='serie'`), record: r === null ? null : Math.round(r / 10), top: show(rounds(user.id).reduce((a, [, w]) => w.length > a.length ? w : a, '')) };
 });
 L('POST', '/api/long/jour', ({ user }) => view(tidy(dayGame(user.id), user) || begin(user, 'jour', [dailyDraw(today())]), user));
