@@ -21,7 +21,7 @@ function buildMap(data, layer, onPick, big) {
   const css = id => wet ? 'gr' + (layer === 'lac' ? ' pond' : '') : 'gp c' + items[id].c;
   if (flat) for (const it of Object.values(data.reg)) if (it.d[0][0] === 'met') roots.met.firstChild.append(s('path', { d: it.d[0][1], class: 'gp base' }));
   // Repères pour placer les villes : cours d'eau, routes principales, grands axes.
-  if (layer === 'city') { const g = roots.met.firstChild; for (const it of Object.values(data.riv || {})) if (it.b || data.km < .2) g.append(s('path', { d: river(it.l), class: 'gu wet' })); for (const k of ['n', 'a']) if (data.road?.[k]) g.append(s('path', { d: data.road[k], class: 'gu ' + k })); }
+  if (layer === 'city') { const g = roots.met.firstChild; for (const it of Object.values(data.riv || {})) if (it.b || data.km < .2) g.append(s('path', { d: river(it.l), class: 'gu wet' })); for (const k of ['n', 'a', 'o']) if (data.road?.[k]) g.append(s('path', { d: data.road[k], class: 'gu ' + (k === 'o' ? 'a' : k) })); }
   if (wet) for (const [id, it] of Object.entries(items)) {
     const l = it.l.reduce((a, b) => b.length > a.length ? b : a), way = it.l.map(p => { let x = p[0], y = p[1]; const o = [[x, y]]; for (let i = 2; i < p.length; i += 2) o.push([x += p[i], y += p[i + 1]]); return o; }), mid = way[it.l.indexOf(l)], [x, y] = mid[mid.length >> 1], p = s('path', { d: river(it.l), class: css(id) }); roots.met.firstChild.append(p); shapes[id] = [{ p, m: 'met', x, y, way }];
   }
@@ -192,7 +192,7 @@ async function lobby(host, ctx) {
       h('div', chips(levels, x => x.id === mode, x => x.name, x => { mode = x.id; }), h('p.muted', m.desc)), h('button.btn.main.wide', { onclick: () => { ctx.store.set('geo', { quiz, mode }); ctx.go('carte/jouer'); } }, icon('play'), 'Jouer'));
     rec.replaceChildren(h('h2.sec', 'Records', h('small', `${q.name}, ${m.name.toLowerCase()}`)), b.length ? fold(ranks(b, q)) : h('p.muted', 'Personne n’a encore joué cette carte à ce niveau.'));
   }
-  draw(); host.append(ctx.page('Géographie', { back: ctx.gamesOnly() ? '' : 'jeux', aside: [gameLevel(SELF, d.xp, true), rec, recent('geo'), h('p.muted', 'Contours : IGN, Admin Express, édition 2018. Outre-mer et petite couronne sont agrandis. Routes : IGN Route 500 (1999) et Natural Earth, avec des écarts possibles. Cours d’eau : BD Topage et Natural Earth. Villes : GeoNames. Drapeaux : flag-icons, circle-flags et region-flags. Ceux des provinces sont traditionnels, sans valeur officielle.')] }, again, box));
+  draw(); host.append(ctx.page('Géographie', { back: ctx.gamesOnly() ? '' : 'jeux', aside: [gameLevel(SELF, d.xp, true), rec, recent('geo'), h('p.muted', 'Contours : IGN, Admin Express, édition 2018. Outre-mer et petite couronne sont agrandis. Routes : réseau national 2019 (État), IGN Route 500 (1999) et © contributeurs OpenStreetMap. Cours d’eau : BD Topage et Natural Earth. Villes : GeoNames. Drapeaux : flag-icons, circle-flags et region-flags. Ceux des provinces sont traditionnels, sans valeur officielle.')] }, again, box));
 }
 export default {
   ...SELF, id: 'geo', path: 'carte', icon: 'map', color: 'amber',
