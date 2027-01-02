@@ -61,20 +61,21 @@ const T = defineModule({ id: 'tree', name: 'Arbre généalogique', home: u => {
   const ids = listIn(mine(u));
   return { faces: all(`SELECT p.id, p.first, ${PHOTO} FROM persons p WHERE in_tree=1 AND group_id IN (${ids}) ORDER BY photo IS NULL, id LIMIT 7`), persons: get(`SELECT count(*) n FROM persons WHERE in_tree=1 AND group_id IN (${ids})`).n, notes: get(`SELECT count(*) n FROM notes n JOIN persons p ON p.id=n.person_id WHERE p.in_tree=1 AND p.group_id IN (${ids})`).n };
 } });
-const view = (u, g) => p => ({ id: p.id, first: p.first, last: p.last, maiden: p.maiden, sex: p.sex, birth: { d: p.bd, m: p.bm, y: p.by }, photo: p.photo, place: p.place, job: p.job, dead: !!p.dead, death: { d: p.dd, m: p.dm, y: p.dy }, notes: p.notes, edit: !!(g.can_edit || p.created_by === u.id) });
+const view = (u, g) => p => ({ id: p.id, first: p.first, last: p.last, maiden: p.maiden, sex: p.sex, birth: { d: p.bd, m: p.bm, y: p.by }, photo: p.photo, place: p.place, job: p.job, quiet: !!p.dead, notes: p.notes, edit: !!(g.can_edit || p.created_by === u.id) });
 T('GET', '/api/tree/:group', ({ user, p }) => {
   const g = inGroup(user, id(p.group));
   return {
     persons: all(`SELECT p.*, ${PHOTO}, (SELECT count(*) FROM notes n WHERE n.person_id=p.id) AS notes FROM persons p WHERE group_id=? AND in_tree=1 ORDER BY id`, g.id).map(view(user, g)),
     parents: all('SELECT l.child, l.parent FROM parents l JOIN persons p ON p.id=l.child WHERE p.group_id=?', g.id),
     couples: all('SELECT c.a, c.b, c.ended FROM couples c JOIN persons p ON p.id=c.a WHERE p.group_id=?', g.id),
+    siblings: all('SELECT s.a, s.b FROM siblings s JOIN persons p ON p.id=s.a WHERE p.group_id=?', g.id),
     others: all(`SELECT p.id, first, last, ${PHOTO} FROM persons p WHERE group_id=? AND in_tree=0 ORDER BY first`, g.id),
   };
 });
+// La colonne « dead » ne sert plus qu'à une chose : ne pas montrer l'anniversaire.
 const fields = b => {
-  const birth = date(b.birth, 'Naissance'), dead = b.dead ? 1 : 0, death = dead ? date(b.death, 'Décès') : [null, null, null];
-  need(!(birth[2] && death[2]) || death[2] >= birth[2], 400, 'Le décès précède la naissance.');
-  return [str(b.first, 60, 'Prénom', true), str(b.last, 60, 'Nom'), str(b.maiden, 60, 'Nom de naissance'), ['F', 'M'].includes(b.sex) ? b.sex : '', ...birth, str(b.place, 100, 'Lieu de naissance'), str(b.job, 100, 'Métier'), dead, ...death];
+  const birth = date(b.birth, 'Naissance');
+  return [str(b.first, 60, 'Prénom', true), str(b.last, 60, 'Nom'), str(b.maiden, 60, 'Nom de naissance'), ['F', 'M'].includes(b.sex) ? b.sex : '', ...birth, str(b.place, 100, 'Lieu de naissance'), str(b.job, 100, 'Métier'), b.quiet ? 1 : 0];
 };
 const parentsOf = c => all('SELECT parent FROM parents WHERE child=?', c).map(r => r.parent);
 function addParent(child, parent) {
@@ -85,36 +86,60 @@ function addParent(child, parent) {
   run('INSERT INTO parents VALUES(?,?)', child, parent);
 }
 const addCouple = (a, b) => { need(a !== b, 400, 'Lien impossible.'); run('INSERT OR IGNORE INTO couples(a,b) VALUES(?,?)', Math.min(a, b), Math.max(a, b)); };
-function relate(type, to, x, co, u, gid) {
-  if (type === 'parent') { const before = parentsOf(to); addParent(to, x); if (before.length === 1 && before[0] !== x) addCouple(before[0], x); }
-  else if (type === 'child') { addParent(x, to); if (co) addParent(x, co); }
-  else if (type === 'partner') addCouple(to, x);
-  else if (type === 'sibling') { // Aucun parent connu : une fiche provisoire relie la fratrie, à compléter plus tard.
-    need(to !== x, 400, 'Lien impossible.'); let a = to, b = x; if (!parentsOf(a).length && parentsOf(b).length) [a, b] = [b, a];
-    let ps = parentsOf(a);
-    if (!ps.length) { ps = [Number(run("INSERT INTO persons(group_id,first,in_tree,created_by) VALUES(?,'Parent inconnu',1,?)", gid, u.id).lastInsertRowid)]; addParent(a, ps[0]); }
-    ps.forEach(q => addParent(b, q));
-   }
-  else need(false, 400, 'Lien inconnu.');
+// Fratrie : un parent en commun ou, quand aucun n'est connu, un lien direct (table siblings). Jamais de fiche inventée.
+const bonded = x => all('SELECT b AS o FROM siblings WHERE a=? UNION SELECT a FROM siblings WHERE b=?', x, x).map(r => r.o);
+const siblingsOf = x => [...new Set([...all('SELECT DISTINCT o.child FROM parents m JOIN parents o ON o.parent=m.parent WHERE m.child=? AND o.child<>?', x, x).map(r => r.child), ...bonded(x)])];
+const bind = l => l.forEach((a, i) => l.slice(i + 1).forEach(b => a !== b && run('INSERT OR IGNORE INTO siblings VALUES(?,?)', Math.min(a, b), Math.max(a, b))));
+const childrenOf = x => all('SELECT child FROM parents WHERE parent=?', x).map(r => r.child);
+// Retirer une fiche ne sépare pas ses enfants : ceux qui n'avaient qu'elle en commun restent frères et sœurs.
+function removePerson(x) {
+  const kids = childrenOf(x);
+  kids.forEach((a, i) => kids.slice(i + 1).forEach(b => { const q = parentsOf(b); if (!parentsOf(a).some(y => y !== x && q.includes(y))) bind([a, b]); }));
+  run('DELETE FROM persons WHERE id=?', x);
 }
-const cols = 'first,last,maiden,sex,bd,bm,by,place,job,dead,dd,dm,dy';
+// r : co (l'autre parent), also (proches concernés par le même lien), couple (les deux parents forment un couple), share (parents communs de la fratrie).
+function relate({ type, to, co, also, couple, share }, x) {
+  need(to !== x, 400, 'Lien impossible.');
+  if (type === 'parent' || type === 'child') {
+    const [child, parent] = type === 'parent' ? [to, x] : [x, to], before = parentsOf(child), sibs = siblingsOf(child);
+    need(also.every(s => sibs.includes(s)), 400, 'Cette personne n’est pas de la même fratrie.');
+    for (const c of [child, ...also]) { addParent(c, parent); if (co && co !== parent && (c === child || parentsOf(c).length < 2)) addParent(c, co); }
+    if (type === 'parent' && !co && couple && before.length === 1 && before[0] !== parent) addCouple(before[0], parent);
+  } else if (type === 'partner') {
+    addCouple(to, x);
+    for (const c of also) { const ps = parentsOf(c); need(ps.length === 1 && (ps[0] === to || ps[0] === x), 400, 'Cet enfant a déjà deux parents.'); addParent(c, ps[0] === to ? x : to); }
+  } else if (type === 'sibling') {
+    let a = to, b = x; if (!parentsOf(a).length && parentsOf(b).length) [a, b] = [b, a];
+    const ps = parentsOf(a), common = share ? ps.filter(q => share.includes(q)) : ps, others = [b, ...bonded(b).filter(s => !parentsOf(s).length)], own = parentsOf(b);
+    if (!common.length) bind([...new Set([a, b, ...(ps.length || own.length ? [] : [...bonded(a), ...bonded(b)])])]);
+    else if (!(own.length === 2 && own.some(q => ps.includes(q)))) for (const s of others) common.forEach(q => addParent(s, q));
+  } else need(false, 400, 'Lien inconnu.');
+}
+// Les anciennes fiches « Parent inconnu » créées automatiquement, et restées vides, deviennent de simples liens de fratrie.
+tx(() => all(`SELECT id FROM persons p WHERE first='Parent inconnu' AND in_tree=1 AND last='' AND maiden='' AND place='' AND job='' AND dead=0 AND bd IS NULL AND bm IS NULL AND by IS NULL
+  AND NOT EXISTS(SELECT 1 FROM parents WHERE child=p.id) AND NOT EXISTS(SELECT 1 FROM notes WHERE person_id=p.id) AND NOT EXISTS(SELECT 1 FROM photos WHERE person_id=p.id)`).forEach(p => removePerson(p.id)));
+const cols = 'first,last,maiden,sex,bd,bm,by,place,job,dead';
 T('POST', '/api/tree/:group/persons', ({ user, p, body }) => {
   const g = inGroup(user, id(p.group)), same = v => { const x = person(user, v); need(x.group_id === g.id, 400, 'Cette personne appartient à un autre groupe.'); return x.id; };
   const nid = tx(() => {
     let nid;
     if (body.existing) { nid = same(body.existing); run('UPDATE persons SET in_tree=1 WHERE id=?', nid); }
-    else nid = Number(run(`INSERT INTO persons(${cols},group_id,in_tree,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?)`, ...fields(body), g.id, user.id).lastInsertRowid);
-    if (body.relation) relate(body.relation.type, same(body.relation.to), nid, body.relation.co ? same(body.relation.co) : null, user, g.id);
+    else nid = Number(run(`INSERT INTO persons(${cols},group_id,in_tree,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,1,?)`, ...fields(body), g.id, user.id).lastInsertRowid);
+    if (body.relation) {
+      const r = body.relation, ids = v => { need(Array.isArray(v) && v.length <= 60, 400, 'Liste invalide.'); return [...new Set(v.map(same))]; };
+      relate({ type: r.type, to: same(r.to), co: r.co ? same(r.co) : null, also: ids(r.also ?? []), couple: r.couple !== false, share: r.share ? ids(r.share) : null }, nid);
+    }
     return nid;
   });
   changed(g.id, user); return { id: nid };
 });
 T('PUT', '/api/tree/persons/:id', ({ user, p, body }) => { const x = editable(person(user, p.id)); run(`UPDATE persons SET ${cols.split(',').map(c => c + '=?').join(',')} WHERE id=?`, ...fields(body), x.id); changed(x.group_id, user); return { ok: true }; });
-T('DELETE', '/api/tree/persons/:id', ({ user, p }) => { const x = editable(person(user, p.id)); run('DELETE FROM persons WHERE id=?', x.id); changed(x.group_id, user); return { ok: true }; });
+T('DELETE', '/api/tree/persons/:id', ({ user, p }) => { const x = editable(person(user, p.id)); tx(() => removePerson(x.id)); changed(x.group_id, user); return { ok: true }; });
 const pair = (u, body) => { const a = person(u, body.a), b = person(u, body.b); need(a.group_id === b.group_id, 400, 'Groupes différents.'); need(a.edit || b.edit, 403, 'Tu ne peux modifier que les liens des fiches que tu as créées.'); return [a, b]; };
 T('POST', '/api/tree/unlink', ({ user, body }) => {
   const [a, b] = pair(user, body);
-  if (body.type === 'couple') run('DELETE FROM couples WHERE a=? AND b=?', Math.min(a.id, b.id), Math.max(a.id, b.id)); else run('DELETE FROM parents WHERE (child=? AND parent=?) OR (child=? AND parent=?)', a.id, b.id, b.id, a.id);
+  if (body.type === 'sibling') for (const o of [a.id, ...bonded(a.id)]) run('DELETE FROM siblings WHERE a=? AND b=?', Math.min(o, b.id), Math.max(o, b.id)); // b quitte la fratrie de a
+  else if (body.type === 'couple') run('DELETE FROM couples WHERE a=? AND b=?', Math.min(a.id, b.id), Math.max(a.id, b.id)); else run('DELETE FROM parents WHERE (child=? AND parent=?) OR (child=? AND parent=?)', a.id, b.id, b.id, a.id);
   changed(a.group_id, user); return { ok: true };
 });
 T('POST', '/api/tree/couple', ({ user, body }) => { const [a, b] = pair(user, body); run('UPDATE couples SET ended=? WHERE a=? AND b=?', body.ended ? 1 : 0, Math.min(a.id, b.id), Math.max(a.id, b.id)); changed(a.group_id, user); return { ok: true }; });

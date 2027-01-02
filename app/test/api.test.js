@@ -45,9 +45,24 @@ test('arbre : liens, cycles, notes, date partagée', async () => {
   const t = await A.ok('GET', `/tree/${fam}`); assert.equal(t.persons.length, 4);
   const jpg = 'data:image/jpeg;base64,' + Buffer.from([0xff, 0xd8, 0xff, 1, 2]).toString('base64'); await A.no(400, 'PUT', `/people/${m}/photo`, { image: 'data:image/svg+xml;base64,AAAA' }); const v = (await A.ok('PUT', `/people/${m}/photo`, { image: jpg })).photo;
   assert.equal((await fetch(`${U}/api/people/${m}/photo/${v}`, { headers: { Cookie: B.c } })).headers.get('content-type'), 'image/jpeg'); assert.equal((await fetch(`${U}/api/people/${m}/photo/${v}`, { headers: { Cookie: D.c } })).status, 403);
-  const seul = await add(A, { first: 'Seul' }), frere = await add(A, { first: 'Frere', relation: { type: 'sibling', to: seul } }), t2 = await A.ok('GET', `/tree/${fam}`); assert.ok(t2.persons.some(x => x.first === 'Parent inconnu')); assert.equal(t2.parents.filter(x => [seul, frere].includes(x.child)).length, 2); assert.equal(t.parents.filter(x => x.child === s).length, 2); assert.equal(t.couples.length, 1); assert.equal((await A.ok('GET', '/birthdays')).length, 2);
+  const seul = await add(A, { first: 'Seul' }), frere = await add(A, { first: 'Frere', relation: { type: 'sibling', to: seul } }), t2 = await A.ok('GET', `/tree/${fam}`); assert.equal(t2.persons.length, 6); assert.deepEqual(t2.siblings, [{ a: seul, b: frere }]); assert.equal(t.parents.filter(x => x.child === s).length, 2); assert.equal(t.couples.length, 1); assert.equal((await A.ok('GET', '/birthdays')).length, 2);
   await B.ok('POST', `/tree/persons/${m}/notes`, { text: 'Né à Nantes' }); const n = (await A.ok('GET', `/tree/persons/${m}/notes`))[0]; assert.equal(n.name, 'Bob'); await A.no(403, 'PUT', '/tree/notes/' + n.id, { text: 'x' });
+  const moi = { first: 'Moi', birth: { y: 1998, m: 5, d: 4 } }; await A.ok('PUT', '/tree/persons/' + m, { ...moi, quiet: true }); assert.ok(!(await A.ok('GET', '/birthdays')).some(x => x.id === m)); await A.ok('PUT', '/tree/persons/' + m, moi); assert.ok((await A.ok('GET', '/birthdays')).some(x => x.id === m));
   await A.no(409, 'DELETE', '/birthdays/' + m); await A.ok('POST', '/tree/unlink', { type: 'parent', a: m, b: pa }); await A.ok('DELETE', '/tree/persons/' + pa); assert.equal((await A.ok('GET', `/tree/${fam}`)).couples.length, 0);
+});
+test('arbre : la fratrie suit les parents, sans fiche inventée', async () => {
+  const gid = (await A.ok('POST', '/admin/groups', { name: 'Fratrie' })).id, P = `/tree/${gid}/persons`;
+  const add = (first, type, to, more) => A.ok('POST', P, { first, relation: type && { type, to, ...more } }).then(r => r.id), tree = () => A.ok('GET', `/tree/${gid}`), par = async c => (await tree()).parents.filter(x => x.child === c).map(x => x.parent).sort((a, b) => a - b);
+  const a = await add('A'), b = await add('B', 'sibling', a), c = await add('C', 'sibling', b); assert.equal((await tree()).siblings.length, 3); assert.equal((await tree()).persons.length, 3);
+  const ma = await add('Ma', 'parent', a, { also: [b, c] }), pa = await add('Pa', 'parent', b, { also: [a] }); // C : demi-frère, l'autre parent est décoché
+  assert.deepEqual(await par(a), [ma, pa]); assert.deepEqual(await par(b), [ma, pa]); assert.deepEqual(await par(c), [ma]); assert.equal((await tree()).couples.length, 1);
+  const d = await add('D', 'sibling', a, { share: [pa] }); assert.deepEqual(await par(d), [pa]); const e = await add('E', 'sibling', a); assert.deepEqual(await par(e), [ma, pa]);
+  await A.no(400, 'POST', P, { first: 'X', relation: { type: 'parent', to: c, also: [pa] } });
+  const solo = await add('Solo'), k1 = await add('K1', 'child', solo), k2 = await add('K2', 'child', solo), mate = await add('Mate', 'partner', solo, { also: [k1, k2] }); assert.deepEqual(await par(k2), [solo, mate]);
+  const k3 = await add('K3', 'child', solo); await A.ok('DELETE', `/tree/persons/${solo}`); let t = await tree(); assert.ok(t.siblings.some(s => s.a === k1 && s.b === k3)); assert.ok(!t.siblings.some(s => s.a === k1 && s.b === k2));
+  const u = await add('U'), v = await add('V', 'sibling', u), w = await add('W'); await A.ok('POST', P, { existing: w, relation: { type: 'child', to: ma } }); await A.ok('POST', P, { existing: w, relation: { type: 'sibling', to: u } }); assert.deepEqual(await par(v), [ma]); // rejoindre une fratrie dont les parents sont connus
+  const x = await add('X'), y = await add('Y', 'sibling', x), z = await add('Z', 'sibling', x); await A.ok('POST', '/tree/unlink', { type: 'sibling', a: x, b: y }); t = await tree(); assert.deepEqual(t.siblings.filter(s => [x, y, z].includes(s.a)), [{ a: x, b: z }]);
+  await A.ok('DELETE', `/admin/groups/${gid}`);
 });
 // Une personne n'est « présente » dans l'Arène que si son application est ouverte (flux d'évènements).
 const open = async c => { const ac = new AbortController(), r = await fetch(c.base + '/api/events', { headers: { Cookie: c.c }, signal: ac.signal }); (async () => { try { for await (const _ of r.body); } catch { /* fermé */ } })(); return () => ac.abort(); };
