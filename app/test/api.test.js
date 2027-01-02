@@ -113,6 +113,17 @@ test('dictionnaire : conjugaisons acceptées, noms propres refusés en clair', (
   for (const w of ['chantates', 'bouillez', 'nagerions']) assert.ok(FORMS.has(w), w);
   for (const w of ['lyon', 'berlin', 'nantes']) { assert.ok(PROPER.has(w) && !FORMS.has(w), w); assert.match(unknown(w), /noms propres/); } for (const w of ['paris', 'pierre', 'rose', 'tours']) assert.ok(!PROPER.has(w), w); assert.match(unknown('xqzt'), /absent/);
 });
+test('la revanche : courte, une fois par jour, rien qui s’accumule', async () => {
+  const db = new DatabaseSync(join(DIR, readdirSync(DIR).find(f => /\.(db|sqlite)$/.test(f)))), uid = db.prepare("SELECT id FROM users WHERE name='Kil'").get().id, list = () => db.prepare('SELECT * FROM geo_revanche WHERE user_id=?').all(uid), back = () => db.exec("UPDATE geo_revanche SET due='2020-01-01'; UPDATE geo_revanche_day SET day='2020-01-01'");
+  assert.ok(list().length > 0 && list().length <= 20); await B.no(403, 'POST', '/geo/revanche'); await A.no(409, 'POST', '/geo/revanche'); // tout est prévu pour demain
+  const s = await A.ok('POST', '/geo/start', { quiz: 'ce20', mode: 'normal' }); await new Promise(r => setTimeout(r, 10050)); await A.ok('POST', '/geo/finish', { key: s.key, misses: Object.fromEntries(s.ids.map(i => [i, 3])) }); assert.equal(list().filter(x => x.item.startsWith('drapeaux:cap:')).length, 3);
+  db.prepare("DELETE FROM geo_revanche WHERE user_id=?").run(uid); for (const k of ['fr', 'de', 'it', 'es', 'pt', 'be', 'ch']) db.prepare("INSERT INTO geo_revanche(user_id,item,due,at) VALUES(?,?,'2020-01-01',1)").run(uid, 'drapeaux:cap:' + k);
+  assert.equal((await A.ok('GET', '/geo')).revanche, 5); const r = await A.ok('POST', '/geo/revanche'); assert.equal(r.items.length, 5); assert.deepEqual((await A.ok('POST', '/geo/revanche')).items, r.items);
+  const f = await A.ok('POST', '/geo/revanche/fin', { right: [...r.items.slice(0, 4), 'drapeaux:cap:us'] }); assert.equal(f.right, 4); assert.deepEqual(f.gain.lines[0], ['Bonnes réponses', 8]); await A.no(409, 'POST', '/geo/revanche/fin', { right: [] }); await A.no(409, 'POST', '/geo/revanche'); assert.equal((await A.ok('GET', '/geo')).revanche, 0);
+  const row = k => list().find(x => x.item === k); assert.equal(row(r.items[0]).step, 1); assert.equal(row(r.items[4]).fails, 1); assert.equal(row(r.items[4]).step, 0);
+  for (let i = 0; i < 2; i++) { db.prepare('DELETE FROM geo_revanche WHERE user_id=? AND item NOT IN (?,?,?)').run(uid, r.items[4], r.items[0], r.items[1]); back(); await A.ok('POST', '/geo/revanche'); await A.ok('POST', '/geo/revanche/fin', { right: r.items.slice(0, 2) }); } assert.equal(row(r.items[4]), undefined); // trois échecs : on n'insiste pas
+  db.exec("UPDATE geo_revanche SET step=3"); for (const k of ['fr', 'de', 'it', 'es']) db.prepare("INSERT OR IGNORE INTO geo_revanche(user_id,item,due,at) VALUES(?,?,'2020-01-01',1)").run(uid, 'drapeaux:flag:' + k); back(); const z = await A.ok('POST', '/geo/revanche'); await A.ok('POST', '/geo/revanche/fin', { right: z.items }); for (const k of z.items.filter(k => k.includes(':cap:'))) assert.equal(row(k), undefined); db.close();
+});
 test('mot le plus long : tirage, série, dictionnaire', async () => {
   const E = new C('8.8.4.4'); await E.ok('POST', '/login', { name: 'Eve', code: '482913' }); await B.no(403, 'GET', '/long');
   const a = await A.ok('POST', '/long/jour'), e = await E.ok('POST', '/long/jour'); assert.equal(a.letters, e.letters); assert.equal(a.letters.length, 9); assert.equal(a.results.length, 0); assert.equal(a.phase, 'play');

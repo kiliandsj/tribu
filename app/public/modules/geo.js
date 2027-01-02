@@ -4,7 +4,7 @@ import { gainCard, gameLevel, confetti } from './progress.js';
 import { recent } from './history.js';
 import { globeArt } from '../scene.js';
 import { grid } from './rivals.js';
-import { flagBoard, flagImg } from './flags.js';
+import { flagBoard, flagImg, options } from './flags.js';
 import { THEMES, QUIZZES, POINTS, nearOf, farOf, cityPoints, quizOf, modesOf, poolOf, themeOf, isFlag, withCapitals } from '../shared/geo.js';
 
 const SELF = { name: 'Géographie', titles: ['Hameau', 'Village', 'Ville', 'Région', 'Pays', 'Monde'] }, NS = 'http://www.w3.org/2000/svg', TILES = { pc: 'Paris et petite couronne' };
@@ -152,12 +152,39 @@ const arena = {
   },
 };
 
+// ---- La revanche : cinq erreurs reviennent, quatre noms au choix, un seul toucher par question ----
+const ASKS = { reg: 'Quelle région ?', dep: 'Quel département ?', riv: 'Quel cours d’eau ?', lac: 'Quel lac ?', city: 'Quelle ville ?', flag: 'Quel pays ?', ffr: 'D’où vient-il ?' };
+const CHEERS = ['', 'c’est un début', 'pas mal', 'joli !', 'presque !'];
+async function revenge(host, ctx) {
+  const fs = fullscreen(ctx), quit = () => ctx.go('carte'), ask = h('div.ask', { role: 'status', 'aria-live': 'polite' }), stage = h('div.gstage'), zone = h('div.fchoice.four'), dots = h('div.rdots', { 'aria-hidden': 'true' }), side = h('div.side', zone), main = h('main.game.geogame.revanche', h('header.gamebar', ibtn('back', 'Retour à la géographie', quit), h('div.gt', h('b', 'La revanche')), ...fs.button), ask, stage, side), timers = []; let dead = false, i = 0; const right = [], seen = [];
+  const stop = () => { dead = true; timers.forEach(clearTimeout); fs.off(); }, later = (f, ms) => timers.push(setTimeout(() => !dead && f(), ms));
+  let items; try { items = (await api('POST', '/geo/revanche')).items; await Promise.all([...new Set(items.map(x => x.split(':')[0]))].map(map => load({ map }))); } catch (e) { stop(); document.body.classList.remove('immersive', 'day', 'dark'); if (e.status === 409) { ctx.go('carte'); return; } throw e; }
+  const mark = () => dots.replaceChildren(...items.map((x, k) => h('i', { class: k < i ? right.includes(x) ? 'yes' : 'no' : k === i ? 'now' : '' })));
+  async function question() {
+    if (i >= items.length) { finish(); return; } const item = items[i], [map, layer, id] = item.split(':'), data = await load({ map }), all = data[layer], it = all[id], flag = map === 'drapeaux'; if (dead) return;
+    const pool = Object.keys(all).filter(k => layer === 'flag' || layer === 'cap' ? all[k].c === it.c : all[k].b === undefined || all[k].b === it.b), names = options(all, id, 'facile', item + Date.now(), pool); let view, off = false;
+    main.className = 'game geogame revanche ' + shape(layer); mark(); ask.className = 'ask'; ask.replaceChildren(dots, h('h1', layer === 'cap' ? it.p : ASKS[layer]), layer === 'cap' ? h('small', 'Sa capitale ?') : '');
+    if (flag) { const img = flagImg(data, layer, id); img.className = 'bigflag'; stage.replaceChildren(h('div.gmain.fmain', { class: layer === 'cap' ? 'caps' : '' }, h('div.fbox', img))); }
+    else { view = buildMap(data, layer, () => {}); stage.replaceChildren(...[view.main, it.d?.[0][0] !== 'met' && view.strip].filter(Boolean)); if (layer === 'city') view.pin(it.x, it.y, 'mine'); else view.mark(id, 'k1'); }
+    const buttons = {}; zone.replaceChildren(...names.map(k => buttons[k] = h('button.fopt', { onclick: () => {
+      if (off) return; off = true; const ok = k === id; seen.push([it.n, ok]); if (ok) right.push(item); else buttons[k].classList.add('no'); buttons[id].classList.add(ok ? 'yes' : 'was'); ask.classList.add(ok ? 'ok' : 'ko'); i++; mark(); later(question, ok ? 800 : 1700);
+    } }, all[k].n)));
+  }
+  async function finish() {
+    const n = right.length, calm = matchMedia('(prefers-reduced-motion:reduce)').matches; let r = null; try { r = await api('POST', '/geo/revanche/fin', { right }); } catch (e) { if (dead) return; oops(e); if (e.offline) { stage.replaceChildren(); zone.replaceChildren(h('button.btn.main', { onclick: act(finish) }, 'Réessayer')); return; } } if (dead) return;
+    main.className = 'game geogame revanche fini'; stage.replaceChildren(); ask.className = 'ask over'; ask.replaceChildren(dots, h('h1', n === items.length ? 'Revanche totale !' : n ? `${n} sur ${items.length}, ${CHEERS[n]}` : 'Elles ont gagné, cette fois'), h('p.muted', 'C’est tout pour aujourd’hui.')); if (n === items.length && !calm) ask.append(confetti());
+    side.replaceChildren(h('div.gend', h('ul.rlist', seen.map(([name, ok]) => h('li', { class: ok ? 'yes' : '' }, icon(ok ? 'check' : 'undo'), name))), r?.gain && gainCard(SELF, r.gain, true), h('button.btn.main.wide', { onclick: quit }, 'Terminer')));
+  }
+  host.append(main); await question(); return stop;
+}
+
 async function lobby(host, ctx) {
   const [d, data] = await Promise.all([api('GET', '/geo'), load()]), pref = ctx.store.get('geo') || {}; let quiz = quizOf(pref.quiz) ? pref.quiz : 'reg', mode = pref.mode || 'normal'; const box = h('div.stack'), rec = h('div.stack');
   const pinAt = c => s('path', { class: 'mpin', d: `M${c.x} ${c.y}c-60-210-260-330-260-520a260 260 0 1 1 520 0c0 190-200 310-260 520z` });
   const mini = t => { if (t === 'flag' || t === 'cap') return h('span.fminis', { class: t === 'cap' ? 'town' : '', 'aria-hidden': 'true' }, t === 'cap' && icon('star'), (t === 'cap' ? ['it', 'pe', 'jp'] : ['jp', 'fr', 'br']).map(c => h('img', { src: `/flags/monde/${c}.svg`, alt: '' }))); return s('svg', { viewBox: `0 0 ${data.maps[0].w} ${data.maps[0].h}`, class: 'gmini', 'aria-hidden': 'true' }, ...Object.values(data[t === 'dep' ? 'dep' : 'reg']).filter(x => x.d[0][0] === 'met').map(x => s('path', { d: x.d[0][1], class: 'gp ' + (t === 'reg' || t === 'dep' ? 'c' + x.c : 'base') })),
     ...(t === 'riv' ? Object.values(data.riv).filter(x => x.b).map(x => s('path', { d: river(x.l), class: 'gr' })) : t === 'city' ? ['1', '2', '3', '4', '9'].map(i => pinAt(data.city[i])) : [])); };
   const chips = (l, now, name, pick) => h('div.chips.wrap', l.map(x => h('button.chip', { 'aria-pressed': String(now(x)), onclick: () => { pick(x); draw(); } }, name(x))));
+  const again = d.revanche > 0 && h('a.rcard', { href: '#/carte/revanche' }, icon('target'), h('span.grow', h('b', 'La revanche'), h('span', `${d.revanche} questions, moins d’une minute`)), icon('play'));
   function draw() {
     const q = quizOf(quiz), theme = themeOf(q), all = QUIZZES.filter(x => themeOf(x) === theme), zones = [...new Set(all.map(x => x.zone))], more = all.filter(x => x.zone === q.zone), levels = modesOf(q); if (!levels.some(m => m.id === mode)) mode = 'normal'; const b = d.boards[quiz + ':' + mode], m = levels.find(m => m.id === mode);
     box.replaceChildren(h('div.gquiz', THEMES.map(([l, n]) => h('button', { 'aria-pressed': String(l === theme), onclick: () => { if (l !== theme) { quiz = QUIZZES.find(x => themeOf(x) === l).id; draw(); } } }, mini(l), h('b', n)))),
@@ -165,11 +192,11 @@ async function lobby(host, ctx) {
       h('div', chips(levels, x => x.id === mode, x => x.name, x => { mode = x.id; }), h('p.muted', m.desc)), h('button.btn.main.wide', { onclick: () => { ctx.store.set('geo', { quiz, mode }); ctx.go('carte/jouer'); } }, icon('play'), 'Jouer'));
     rec.replaceChildren(h('h2.sec', 'Records', h('small', `${q.name}, ${m.name.toLowerCase()}`)), b.length ? fold(ranks(b, q)) : h('p.muted', 'Personne n’a encore joué cette carte à ce niveau.'));
   }
-  draw(); host.append(ctx.page('Géographie', { back: ctx.gamesOnly() ? '' : 'jeux', aside: [gameLevel(SELF, d.xp, true), rec, recent('geo'), h('p.muted', 'Contours : IGN, Admin Express, édition 2018. Outre-mer et petite couronne sont agrandis. Routes : IGN Route 500 (1999) et Natural Earth, avec des écarts possibles. Cours d’eau : BD Topage et Natural Earth. Villes : GeoNames. Drapeaux : flag-icons, circle-flags et region-flags. Ceux des provinces sont traditionnels, sans valeur officielle.')] }, box));
+  draw(); host.append(ctx.page('Géographie', { back: ctx.gamesOnly() ? '' : 'jeux', aside: [gameLevel(SELF, d.xp, true), rec, recent('geo'), h('p.muted', 'Contours : IGN, Admin Express, édition 2018. Outre-mer et petite couronne sont agrandis. Routes : IGN Route 500 (1999) et Natural Earth, avec des écarts possibles. Cours d’eau : BD Topage et Natural Earth. Villes : GeoNames. Drapeaux : flag-icons, circle-flags et region-flags. Ceux des provinces sont traditionnels, sans valeur officielle.')] }, again, box));
 }
 export default {
   ...SELF, id: 'geo', path: 'carte', icon: 'map', color: 'amber',
   arena,
-  render: (host, [a], ctx) => a === 'jouer' ? play(host, ctx) : lobby(host, ctx),
-  place: d => ({ art: globeArt(), state: null, text: 'Cartes, drapeaux, capitales', more: d?.regions ? `Régions : ${Math.round(d.regions / 18)} %` : null, action: ['Jouer', 'carte'] }),
+  render: (host, [a], ctx) => a === 'jouer' ? play(host, ctx) : a === 'revanche' ? revenge(host, ctx) : lobby(host, ctx),
+  place: d => ({ art: globeArt(), state: null, text: 'Cartes, drapeaux, capitales', more: d?.revanche ? 'Une revanche t’attend' : d?.regions ? `Régions : ${Math.round(d.regions / 18)} %` : null, action: ['Jouer', 'carte'] }),
 };

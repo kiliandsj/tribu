@@ -4,6 +4,7 @@ import { randomInt } from 'node:crypto';
 import { all, get, run, exec, tx, addColumn } from '../db.js';
 import { need, defineModule, closeTo } from '../core.js';
 import { award, gameXp, today } from '../progress.js';
+import { remember, ready, open, close, empty } from '../revanche.js';
 import { QUIZZES, MODES, POINTS, farOf, cityPoints, quizOf, modesOf, poolOf, themeOf, isFlag, withCapitals, THEMES } from '../../public/shared/geo.js';
 
 exec(`CREATE TABLE IF NOT EXISTS geo_run(user_id INTEGER PRIMARY KEY REFERENCES users ON DELETE CASCADE, quiz TEXT NOT NULL, mode TEXT NOT NULL, ids TEXT NOT NULL, started INTEGER NOT NULL);
@@ -12,6 +13,9 @@ CREATE INDEX IF NOT EXISTS geo_user ON geo_games(user_id,quiz,mode);`);
 addColumn('geo_games', "missed TEXT NOT NULL DEFAULT ''");
 const MAPS = Object.fromEntries(['france', 'bzh', 'cda', 'iev', 'pdl', 'monde', 'drapeaux'].map(f => [f, withCapitals(JSON.parse(readFileSync(new URL(`../../public/maps/${f}.json`, import.meta.url), 'utf8')))])), mapOf = q => MAPS[q.map || 'france'], itemsOf = q => mapOf(q)[q.layer], POOLS = Object.fromEntries(QUIZZES.map(q => [q.id, poolOf(mapOf(q), q)]));
 for (const q of QUIZZES) if (POOLS[q.id].length < q.count) throw new Error('Carte incomplète : ' + q.id);
+const keyOf = q => `${q.map || 'france'}:${q.layer}:`; // repère d'un lieu, le même quel que soit le questionnaire
+// Première mise en route : quelques erreurs des dernières parties, retrouvées d'après leur nom.
+if (empty()) for (const { user_id } of all('SELECT DISTINCT user_id FROM geo_games')) { let n = 0; for (const g of all("SELECT quiz, missed FROM geo_games WHERE user_id=? AND missed<>'' ORDER BY at DESC LIMIT 6", user_id)) { const q = quizOf(g.quiz); if (!q || n >= 10) continue; const names = new Set(g.missed.split(', ').map(x => x.replace(/ \([\d\s]+ km\)$/, ''))), ids = Object.entries(itemsOf(q)).filter(([, x]) => names.has(x.n)).map(([id]) => id); remember(user_id, keyOf(q), ids, [], today()); n += Math.min(3, ids.length); } }
 // Distance en kilomètres entre l'épingle et la ville ; sans épingle valable, la réponse ne compte pas.
 const away = (q, id, at) => { const c = itemsOf(q)[id]; return Array.isArray(at) && at.length === 2 && at.every(Number.isFinite) ? Math.hypot(at[0] - c.x, at[1] - c.y) * mapOf(q).km : 2000; };
 const slips = (quiz, n) => quizOf(quiz).layer === 'city' ? `${n} km en moyenne` : n ? `${n} erreur${n > 1 ? 's' : ''}` : 'sans faute';
@@ -57,12 +61,12 @@ const arena = {
   look: (d, p, { over }) => ({ quiz: d.quiz, mode: d.o?.mode || 'normal', past: d.o?.mode === 'facile' ? d.ids.slice(0, p.done ? d.ids.length : at(p)) : undefined, total: d.ids.length, i: p.done ? d.ids.length : at(p), target: p.done ? null : d.ids[at(p)], ids: over ? d.ids : undefined, errors: p.done || p.data.c ? 0 : p.data.m.at(-1), points: scored(d, p) }),
   rate: (d, p, { start, now }) => ({ sort: [scored(d, p), -(p.done || now)], value: scored(d, p).toLocaleString('fr-FR') + ' pts', note: p.done ? `${Math.floor((p.done - start) / 6e4)} min ${String(Math.floor((p.done - start) / 1000) % 60).padStart(2, '0')}` : `${at(p)} sur ${d.ids.length}` }),
   cells: (d, p) => { const l = p.data.c || (p.done ? p.data.m : p.data.m.slice(0, -1)); return d.ids.map((_, i) => l[i] ?? null); }, // distance en km, ou nombre d'erreurs ; null : pas atteint
-  reward: (d, p) => { const q = quizOf(d.quiz); const x = q.xp * scored(d, p) / (100 * q.count), m = modesOf(q).find(m => m.id === d.o?.mode); return [[q.name, x], ...(m && m.factor !== 1 ? [[m.name, x * (m.factor - 1)]] : [])]; },
+  reward: (d, p) => { const q = quizOf(d.quiz), l = p.data.c || (p.done ? p.data.m : p.data.m.slice(0, -1)), bad = l.map(n => p.data.c ? n > farOf(q) : n > 0); remember(p.id, keyOf(q), d.ids.filter((_, i) => bad[i]), d.ids.filter((_, i) => bad[i] === false)); const x = q.xp * scored(d, p) / (100 * q.count), m = modesOf(q).find(m => m.id === d.o?.mode); return [[q.name, x], ...(m && m.factor !== 1 ? [[m.name, x * (m.factor - 1)]] : [])]; },
 };
-const G = defineModule({ id: 'geo', name: 'Géographie', game: true, badges, rules, history, arena, home: u => ({ played: played(u.id), regions: num(`SELECT max(points) n FROM geo_games WHERE user_id=? AND quiz='reg'`, u.id) }) });
+const G = defineModule({ id: 'geo', name: 'Géographie', game: true, badges, rules, history, arena, home: u => ({ revanche: ready(u.id), played: played(u.id), regions: num(`SELECT max(points) n FROM geo_games WHERE user_id=? AND quiz='reg'`, u.id) }) });
 
 const boardOf = (u, quiz, mode) => { const near = closeTo(u), seen = new Set(); return all('SELECT g.user_id, g.points, g.errors, g.seconds, u.name, u.is_admin FROM geo_games g JOIN users u ON u.id=g.user_id WHERE g.quiz=? AND g.mode=? AND u.disabled=0 AND u.guest=0 ORDER BY g.points DESC, g.seconds, g.id', quiz, mode).filter(r => !seen.has(r.user_id) && seen.add(r.user_id) && near({ id: r.user_id, is_admin: r.is_admin })).slice(0, 20).map(r => ({ name: r.name, me: r.user_id === u.id, points: r.points, errors: r.errors, seconds: r.seconds })); };
-G('GET', '/api/geo', ({ user }) => ({ xp: gameXp(user.id, 'geo'), played: played(user.id), boards: Object.fromEntries(QUIZZES.flatMap(q => modesOf(q).map(m => [q.id + ':' + m.id, boardOf(user, q.id, m.id)]))) }));
+G('GET', '/api/geo', ({ user }) => ({ revanche: ready(user.id), xp: gameXp(user.id, 'geo'), played: played(user.id), boards: Object.fromEntries(QUIZZES.flatMap(q => modesOf(q).map(m => [q.id + ':' + m.id, boardOf(user, q.id, m.id)]))) }));
 G('POST', '/api/geo/start', ({ user, body }) => {
   const q = quizOf(body.quiz), m = q && modesOf(q).find(m => m.id === body.mode); need(q && m, 400, 'Carte inconnue.');
   const ids = shuffled(q), started = Date.now();
@@ -77,7 +81,11 @@ G('POST', '/api/geo/finish', ({ user, body }) => {
   return tx(() => {
     const again = num('SELECT count(*) n FROM geo_games WHERE user_id=? AND quiz=? AND mode=? AND day=?', user.id, q.id, m.id, today()) >= AGAIN;
     run('DELETE FROM geo_run WHERE user_id=?', user.id); run('INSERT INTO geo_games(user_id,quiz,mode,points,errors,seconds,day,at,missed) VALUES(?,?,?,?,?,?,?,?,?)', user.id, q.id, m.id, points, errors, seconds, today(), now, ids.flatMap((id, i) => city ? kms[i] > farOf(q) ? [`${itemsOf(q)[id].n} (${kms[i]} km)`] : [] : tries[i] ? [itemsOf(q)[id].n] : []).join(', '));
+    const bad = (i, k) => city ? kms[k] > farOf(q) : tries[k] > 0; remember(user.id, keyOf(q), ids.filter(bad), ids.filter((i, k) => !bad(i, k)));
     const gain = award(user.id, 'geo', `${q.name}, ${m.name.toLowerCase()}`, [[q.name, q.xp], [m.name, x - q.xp], [city ? 'Distances' : 'Erreurs', -x * (1 - part)], ['Carte rejouée', again ? -x * part / 2 : 0]]);
     return { points, max: 100 * ids.length, errors, seconds, record: !old || points > old.points || (points === old.points && seconds < old.seconds), first: !old, best: old ? { points: old.points, seconds: old.seconds } : null, gain, board: boardOf(user, q.id, m.id) };
   });
 });
+// ---- La revanche : deux XP par bonne réponse, une fois par jour ----
+G('POST', '/api/geo/revanche', ({ user }) => { const items = tx(() => open(user.id)); need(items, 409, 'La revanche est terminée pour aujourd’hui.'); return { items }; });
+G('POST', '/api/geo/revanche/fin', ({ user, body }) => tx(() => { const n = close(user.id, body.right); need(n !== null, 409, 'La revanche est terminée pour aujourd’hui.'); return { right: n, gain: n ? award(user.id, 'geo', 'La revanche', [['Bonnes réponses', 2 * n]]) : null }; }));
