@@ -103,7 +103,7 @@ async function play(host, ctx) {
     // En tête, une seule chose à lire : le record s'il y en a un, puis le score.
     const headline = r => {
       const gap = r?.best && (r.points - r.best.points ? `${num(r.points - r.best.points)} points de mieux` : `${plural(r.best.seconds - r.seconds, 'seconde')} de mieux`); ask.className = 'ask over';
-      if (drill) { ask.replaceChildren(h('h1', wrong.length ? `Encore ${wrong.length} à revoir` : 'Tout est su'), h('p.muted', 'Une révision ne change pas tes records.')); return; }
+      if (drill) { ask.replaceChildren(h('h1', wrong.length ? `${wrong.length > 1 ? `Encore ${wrong.length} erreurs` : 'Encore une erreur'}` : 'Bravo, plus aucune erreur'), h('p.muted', 'Une révision ne change pas tes records.')); return; }
       ask.replaceChildren(...[r?.record && h('div.newrec', !calm && confetti(), icon('trophy'), h('span', r.first ? 'Premier record' : 'Nouveau record', gap && h('small', gap))), h('p.bigscore', h('b', num(total)), ` / ${num(100 * run.ids.length)}`), h('p.muted', [city ? r && slips(quiz, r.errors) : slips(quiz, errs), r && clock(r.seconds), r && !r.record && `record ${num(r.best.points)} en ${clock(r.best.seconds)}`].filter(Boolean).join(', '))].filter(Boolean));
     };
     const calm = matchMedia('(prefers-reduced-motion:reduce)').matches; headline(); side.replaceChildren();

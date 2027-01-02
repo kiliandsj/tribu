@@ -262,3 +262,5 @@ body.skynight.redlight{--bg:#0a0000;--card:#1e0202;--soft:#2c0505;--ink:#ff5a4d;
 .setline{display:grid;gap:10px;justify-items:stretch}.setline .brief{margin:0;font-weight:600}.setrow{display:grid;gap:8px;margin-top:16px}.setrow>b{font:700 1.05rem var(--disp)}.setrow .chips{margin:0}
 .fminis.town{position:relative}.fminis.town>.i{position:absolute;z-index:2;width:30px;height:30px;padding:5px;border-radius:50%;background:#e5536a;color:#fff;stroke-width:2.4;bottom:-3px;box-shadow:0 2px 6px #0004}
 @media(orientation:landscape) and (max-height:760px),(min-width:1000px){.fchoice.four:has(.fopt){grid-template-columns:1fr 1fr}}
+/* Un menu déroulant ne doit jamais élargir la page : son contenu défile dans son cadre */
+details{min-width:0;max-width:100%}
