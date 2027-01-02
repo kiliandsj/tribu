@@ -1,4 +1,4 @@
-// Mot caché : un mot du jour commun, et des mots à volonté. Le mot à trouver ne quitte jamais le serveur avant la fin.
+// Motus : un mot du jour commun, et des mots à volonté. Le mot à trouver ne quitte jamais le serveur avant la fin.
 import { readFileSync } from 'node:fs';
 import { FORMS, PROPER, unknown } from '../dico.js';
 import { randomInt } from 'node:crypto';
@@ -61,7 +61,7 @@ const arena = {
   cells: (d, p) => p.data.w.map(w => ({ w, m: marks(w, d.word) })),
   reward: (d, p) => p.data.ok ? [[`Mot de ${d.word.length} lettres`, XP[d.word.length]], ...(d.o?.help ? [['Première lettre donnée', -.3 * XP[d.word.length]]] : [])] : p.done ? [['Mot non trouvé', XP[d.word.length] * LOST]] : [],
 };
-const W = defineModule({ id: 'word', name: 'Caché', game: true, badges, rules, history, arena, home: u => { const f = game(u.id, 'libre'), d = game(u.id, today()); return { daily: done(d), started: !!d, len: dailyWord(today()).length, free: !!f && !f.ended && !!f.guesses, days: days(u.id) }; } });
+const W = defineModule({ id: 'word', name: 'Motus', game: true, badges, rules, history, arena, home: u => { const f = game(u.id, 'libre'), d = game(u.id, today()); return { daily: done(d), started: !!d, len: dailyWord(today()).length, free: !!f && !f.ended && !!f.guesses, days: days(u.id) }; } });
 
 W('GET', '/api/word', ({ user }) => {
   const uid = user.id, f = game(uid, 'libre'), n = num('SELECT count(*) n FROM word_log WHERE user_id=?', uid);

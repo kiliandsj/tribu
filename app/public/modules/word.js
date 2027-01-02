@@ -5,7 +5,7 @@ import { recent } from './history.js';
 import { shopArt } from '../scene.js';
 import { LENGTHS, TRIES, HINTS, plain } from '../shared/word.js';
 
-const SELF = { name: 'Caché', titles: ['Lettre', 'Syllabe', 'Mot', 'Phrase', 'Page', 'Roman'] };
+const SELF = { name: 'Motus', titles: ['Lettre', 'Syllabe', 'Mot', 'Phrase', 'Page', 'Roman'] };
 const SAYS = { 2: 'bien placée', 1: 'mal placée', 0: 'absente' }, ROWS = ['azertyuiop', 'qsdfghjklm', 'wxcvbn'];
 const pattern = rows => h('span.pat', { 'aria-hidden': 'true' }, rows.map(r => h('span', [...r].map(m => h('i', { class: 'p' + m })))));
 const ranks = list => h('ol.ranks', list.map((r, i) => h('li', { class: r.me ? 'me' : '' }, h('b', r.solved ? i + 1 : '–'), h('span.grow', r.me ? 'Toi' : r.name, h('small', r.solved ? [plural(r.tries, 'essai'), r.hints && plural(r.hints, 'indice'), clock(r.seconds)].filter(Boolean).join(', ') : 'Pas trouvé')), r.rows?.length > 0 && pattern(r.rows))));
@@ -30,7 +30,7 @@ const answer = (w, b, ok) => h('div.say', { class: ok ? 'ok' : '', role: 'status
 
 async function play(host, ctx, slot) {
   const fs = fullscreen(ctx), time = h('span.time', '00:00'), side = h('div.side'), post = (a, d = {}) => api('POST', `/word/${slot}/${a}`, { key: g?.key, ...d });
-  let g, dead = false, t0 = 0; const quit = () => ctx.go('mots'), title = h('b', slot === 'jour' ? 'Mot du jour' : 'Caché');
+  let g, dead = false, t0 = 0; const quit = () => ctx.go('mots'), title = h('b', slot === 'jour' ? 'Mot du jour' : 'Motus');
   const hintB = h('button.btn', { onclick: act(async () => { apply(await post('hint')); wb.help.textContent = 'Une lettre est placée en gris dans ta ligne. Tape le mot entier.'; }) }), give = h('button.btn', { onclick: () => confirmSheet('Voir la réponse ?', slot === 'jour' ? 'La partie sera perdue, et tu devras attendre demain pour un nouveau mot du jour.' : 'La partie sera perdue.', 'Voir la réponse', async () => apply(await post('giveup'), 1)) }, 'Voir la réponse');
   const wb = wordBoard(async word => { const r = await post('guess', { word }); if (dead) return; if (r.refused) return r.refused; wb.clear(); apply(r, 0, true); }, h('div.row', hintB, give));
   function apply(n, quick, flip) { g = n; wb.set(n, flip); const left = HINTS - Object.keys(g.hints).length; hintB.replaceChildren(icon('bulb'), left ? `Indice (${left})` : 'Plus d’indice'); hintB.disabled = !left; if (g.done) setTimeout(() => !dead && over(), quick || !flip ? 0 : g.len * 130 + 500); }
@@ -41,7 +41,7 @@ async function play(host, ctx, slot) {
   }
   function start(n) { wb.clear(); wb.help.textContent = ''; t0 = Date.now() - n.elapsed; side.replaceChildren(wb.help, wb.pad); apply(n); }
   const tick = setInterval(() => { if (g && !g.done) time.textContent = clock((Date.now() - t0) / 1000); }, 500), stop = () => { dead = true; clearInterval(tick); document.removeEventListener('keydown', wb.key); fs.off(); };
-  try { const n = await post('open'); host.append(h('main.game.wordgame', h('header.gamebar', ibtn('back', 'Retour à Caché', quit), h('div.gt', title), time, ...fs.button), h('div.stage', wb.grid), side)); start(n); document.addEventListener('keydown', wb.key); } catch (e) { stop(); document.body.classList.remove('immersive', 'day', 'dark'); if (e.status === 404) { ctx.go('mots'); return; } throw e; }
+  try { const n = await post('open'); host.append(h('main.game.wordgame', h('header.gamebar', ibtn('back', 'Retour à Motus', quit), h('div.gt', title), time, ...fs.button), h('div.stage', wb.grid), side)); start(n); document.addEventListener('keydown', wb.key); } catch (e) { stop(); document.body.classList.remove('immersive', 'day', 'dark'); if (e.status === 404) { ctx.go('mots'); return; } throw e; }
   return stop;
 }
 // ---- Dans l'Arène ----
@@ -57,7 +57,7 @@ async function lobby(host, ctx) {
   const d = await api('GET', '/word'), t = d.daily, top = Math.max(1, ...d.spread), box = h('div.chips.wrap'); let len = ctx.store.get('word') || 0;
   const chips = () => box.replaceChildren(...[0, ...LENGTHS].map(n => h('button.chip', { 'aria-pressed': String(n === len), onclick: () => { len = n; ctx.store.set('word', n); chips(); } }, n ? `${n} lettres` : 'Au hasard'))); chips();
   const fresh = async () => { await api('POST', '/word/new', { len }); ctx.go('mots/libre'); };
-  host.append(ctx.page('Caché', { back: ctx.gamesOnly() ? '' : 'jeux', aside: [gameLevel(SELF, d.xp, true), d.board?.length > 1 && [h('h2.sec', 'Classement du jour'), fold(ranks(d.board))],
+  host.append(ctx.page('Motus', { back: ctx.gamesOnly() ? '' : 'jeux', aside: [gameLevel(SELF, d.xp, true), d.board?.length > 1 && [h('h2.sec', 'Classement du jour'), fold(ranks(d.board))],
     d.played > 0 && [h('h2.sec', 'Tes résultats'), h('div.figures.three', [[d.found, d.found > 1 ? 'mots trouvés' : 'mot trouvé'], [Math.round(d.found / d.played * 100) + ' %', 'de réussite'], [d.days, d.days > 1 ? 'jours de suite' : 'jour de suite']].map(([n, l]) => h('div', h('b', n), h('small', l)))),
       h('details.quiet', h('summary', 'En combien d’essais', icon('down')), h('section.card.spread', { 'aria-label': 'Nombre de mots trouvés par nombre d’essais' }, d.spread.map((n, i) => h('div', h('span', plural(i + 1, 'essai')), h('i', { css: { width: n / top * 100 + '%' } }), h('b', n)))))],
     recent('word'), h('p.muted', 'Mots tirés de Lexique 3, base ouverte du français.')] },
