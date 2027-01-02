@@ -24,22 +24,23 @@ function index(d) {
 }
 // Disposition « sablier » autour d'une personne : ascendants au-dessus, fratrie à gauche, descendants en dessous.
 // Les branches sont des courbes ; leur épaisseur diminue en s'éloignant de la personne centrale.
-function layout(by, focus, GY) {
+// En vue élargie s'ajoutent les conjoints et enfants des frères et sœurs, puis les oncles, tantes et cousins, rangés au plus près sans chevauchement.
+function layout(by, focus, GY, broad) {
   const nodes = [], lines = [], y = g => g * (H + GY), C = 42; // C : centre du portrait
   const node = (id, x, g, o) => nodes.push({ id, x, y: y(g), ...o });
   const branch = (x1, y1, x2, y2, g) => { const m = (y1 + y2) / 2 + 6; lines.push({ p: [x1, y1, x1, m, x2, m, x2, y2], w: Math.max(3, 8 - Math.abs(g) * 1.6) }); };
   // Deux branches qui se rejoignent entre les portraits ; un cœur marque les couples.
   const bond = (a, b, yy, link) => lines.push({ d: `M${a + 36} ${yy + C + 8}Q${(a + b) / 2} ${yy + C + 50} ${b - 36} ${yy + C + 8}`, cls: 'bond', heart: link && [(a + b) / 2, yy + C + 29, link.ended] });
   const arc = (a, b, yy, i, link) => lines.push({ d: `M${a + 14} ${yy + 6}C${a + 50} ${yy - 34 - i * 6} ${b - 50} ${yy - 34 - i * 6} ${b - 14} ${yy + 6}`, cls: 'bond', heart: [(a + b) / 2, yy - 24 - i * 4.5, link.ended] });
-  const down = (id, g, seen) => {
-    const p = by.get(id), mates = seen.has(id) ? [] : p.mates, next = new Set(seen).add(id), rowW = W + mates.length * (W + CX);
-    const groups = g < DOWN && !seen.has(id) ? [...mates.map((m, i) => ({ i, kids: p.kids.filter(k => by.get(k).parents.includes(m.id)) })), { i: -1, kids: p.kids.filter(k => by.get(k).parents.length < 2) }].filter(x => x.kids.length) : [];
-    groups.sort((a, b) => a.i - b.i); for (const q of groups) q.kids = q.kids.map(k => down(k, g + 1, next));
+  const down = (id, g, seen, end = DOWN, slim = false) => { // slim : au dernier rang, la personne seule
+    const p = by.get(id), mates = seen.has(id) || slim && g === end ? [] : p.mates, next = new Set(seen).add(id), rowW = W + mates.length * (W + CX);
+    const groups = g < end && !seen.has(id) ? [...mates.map((m, i) => ({ i, kids: p.kids.filter(k => by.get(k).parents.includes(m.id)) })), { i: -1, kids: p.kids.filter(k => by.get(k).parents.length < 2) }].filter(x => x.kids.length) : [];
+    groups.sort((a, b) => a.i - b.i); for (const q of groups) q.kids = q.kids.map(k => down(k, g + 1, next, end, slim));
     const blocks = groups.flatMap(q => q.kids), kidsW = blocks.reduce((s, b) => s + b.w, 0) + GX * Math.max(0, blocks.length - 1), w = Math.max(rowW, kidsW);
-    return { id, w, rowW, mates, groups, kidsW, at: (w - rowW) / 2, hidden: g >= DOWN && p.kids.length > 0 };
+    return { id, w, rowW, mates, groups, kidsW, at: (w - rowW) / 2, hidden: g >= end && (p.kids.length > 0 || slim && p.mates.length > 0) };
   };
   const drawDown = (b, x, g) => {
-    const px = x + b.at, mid = px + W / 2; node(b.id, px, g, { main: g === 0, more: b.hidden });
+    const px = x + b.at, mid = px + W / 2; node(b.id, px, g, { main: g === 0 && b.id === focus, more: b.hidden });
     b.mates.forEach((m, i) => { const mx = px + (i + 1) * (W + CX), c = mx + W / 2; node(m.id, mx, g, { more: by.get(m.id).parents.length > 0 }); if (!i) bond(mid, c, y(g), m.none ? null : m); else if (!m.none) arc(mid, c, y(g), i, m); });
     let kx = x + (b.w - b.kidsW) / 2;
     b.groups.forEach(q => {
@@ -48,17 +49,27 @@ function layout(by, focus, GY) {
     });
   };
   const up = (id, g) => { const ps = g < UP ? by.get(id).parents.map(q => up(q, g + 1)) : []; return { id, ps, w: Math.max(W, ps.reduce((s, b) => s + b.w, 0) + CX * Math.max(0, ps.length - 1)), more: g >= UP && by.get(id).parents.length > 0 }; };
-  let root = null;
+  const roots = new Map(); let root = null; // roots : point d'où partent les enfants d'un couple, par enfant
   const drawUp = (b, cx, g) => {
     if (!b.ps.length) return; let x = cx - (b.ps.reduce((s, q) => s + q.w, 0) + CX * (b.ps.length - 1)) / 2; const c = [];
-    for (const q of b.ps) { const m = x + q.w / 2; c.push(m); node(q.id, m - W / 2, -(g + 1), { more: q.more || by.get(q.id).kids.length > 1 && g > 0 || by.get(q.id).mates.length > 1 }); drawUp(q, m, g + 1); x += q.w + CX; }
+    for (const q of b.ps) { const m = x + q.w / 2; c.push(m); node(q.id, m - W / 2, -(g + 1), { more: q.more || by.get(q.id).kids.length > 1 && g > (broad ? 1 : 0) || by.get(q.id).mates.length > 1 }); drawUp(q, m, g + 1); x += q.w + CX; }
     const py = y(-(g + 1)), two = c.length === 2, sx = two ? (c[0] + c[1]) / 2 : c[0], sy = two ? py + C + 29 : py + H - 8;
     if (two) { const link = by.get(b.ps[0].id).mates.find(m => m.id === b.ps[1].id); bond(c[0], c[1], py, link && !link.none ? link : null); }
-    if (g === 0) root = [sx, sy]; branch(sx, sy, cx, y(-g) + 4, g + 1);
+    if (g === 0) root = [sx, sy]; roots.set(b.id, [sx, sy]); branch(sx, sy, cx, y(-g) + 4, g + 1);
   };
   const f = by.get(focus), d = down(focus, 0, new Set()), fx = -d.at - W / 2; drawDown(d, fx, 0); drawUp(up(focus, 0), 0, 0);
-  const sibs = [...new Set(f.parents.flatMap(p => by.get(p).kids))].filter(s => s !== focus).reverse();
-  sibs.forEach((s, i) => { const x = -W / 2 - (i + 1) * (W + GX), p = by.get(s); node(s, x, 0, { more: p.kids.length > 0 || p.mates.length > 0 }); if (root) branch(...root, x + W / 2, y(0) + 4, 1); });
+  const kin = id => [...new Set(by.get(id).parents.flatMap(p => by.get(p).kids))].filter(s => s !== id), sibs = kin(focus).reverse();
+  if (!broad) { sibs.forEach((s, i) => { const x = -W / 2 - (i + 1) * (W + GX), p = by.get(s); node(s, x, 0, { more: p.kids.length > 0 || p.mates.length > 0 }); if (root) branch(...root, x + W / 2, y(0) + 4, 1); }); return { nodes, lines }; }
+  const spans = (b, x, g, o = new Map()) => { const e = o.get(g) || [1e9, -1e9]; o.set(g, [Math.min(e[0], x + b.at), Math.max(e[1], x + b.at + b.rowW)]); let kx = x + (b.w - b.kidsW) / 2; for (const q of b.groups) for (const k of q.kids) { spans(k, kx, g + 1, o); kx += k.w + GX; } return o; };
+  const shown = id => nodes.some(n => n.id === id);
+  // Pose une famille à gauche ou à droite de ce qui occupe déjà les mêmes rangs.
+  const beside = (id, g, end, left, from) => {
+    if (shown(id)) return; const b = down(id, g, new Set(), end, true); let x = null;
+    for (const [r, [lo, hi]] of spans(b, 0, g)) { const on = nodes.filter(n => n.y === y(r)).map(n => n.x); if (!on.length) continue; const v = left ? Math.min(...on) - GX * 2 - hi : Math.max(...on) + W + GX * 2 - lo; x = x === null ? v : left ? Math.min(x, v) : Math.max(x, v); }
+    drawDown(b, x ?? 0, g); if (from) branch(...from, x + b.at + W / 2, y(g) + 4, g ? 2 : 1);
+  };
+  for (const s of sibs) beside(s, 0, 1, true, root);
+  const [pa, ma] = f.parents; if (pa) for (const u of kin(pa).reverse()) beside(u, -1, 0, true, roots.get(pa)); if (ma) for (const u of kin(ma)) beside(u, -1, 0, false, roots.get(ma));
   return { nodes, lines };
 }
 // Tout ce qui est relié, de proche en proche, à une personne.
@@ -68,9 +79,9 @@ const KIN = { parent: 'Parent', partner: 'Conjoint', child: 'Enfant', sibling: '
 async function render(host, [gArg, pArg], ctx) {
   const groups = ctx.me.groups; if (!groups.length) { host.append(ctx.page('Arbre', {}, empty('Aucun groupe', 'Il faut appartenir à un groupe pour partager un arbre.'))); return; }
   const remembered = ctx.store.get('tree') || {}, gid = (groups.find(g => g.id === +(gArg || remembered.last)) || groups[0]).id;
-  const at = moment(); let data, by, focus = +pArg || remembered[gid], sel = null, view = { x: 0, y: 0, k: 1 }, box = null, gap = 78, rows = 1; const base = `/tree/${gid}`;
-  const canvas = h('div.canvas'), port = h('div.port', { tabindex: 0, 'aria-label': 'Arbre, déplaçable au doigt ou à la souris' }, canvas), dock = h('div.dock'), body = h('div.treebody');
-  const apply = () => { canvas.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.k})`; canvas.classList.toggle('far', view.k < .8); canvas.style.setProperty('--fs', Math.min(27, Math.max(15.5, 12.5 / view.k)) + 'px'); }; // de loin, le prénom seul, toujours lisible
+  const at = moment(); let broad = !!remembered.broad, data, by, focus = +pArg || remembered[gid], sel = null, view = { x: 0, y: 0, k: 1 }, box = null, gap = 78, rows = 1; const base = `/tree/${gid}`;
+  const canvas = h('div.canvas'), port = h('div.port', { tabindex: 0, 'aria-label': 'Arbre, déplaçable au doigt ou à la souris' }, canvas), dock = h('div.dock'), wider = h('button.wider', { onclick: () => { broad = !broad; ctx.store.set('tree', { ...(ctx.store.get('tree') || {}), broad }); draw(true); } }), body = h('div.treebody');
+  const apply = () => { canvas.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.k})`; canvas.classList.toggle('far', view.k < .8); canvas.style.setProperty('--fs', Math.min(broad ? 31 : 27, Math.max(15.5, 12.5 / view.k)) + 'px'); }; // de loin, le prénom seul, toujours lisible
   const zoom = (f, cx = port.clientWidth / 2, cy = port.clientHeight / 2) => { const k = Math.min(1.8, Math.max(.2, view.k * f)), r = k / view.k; view = { k, x: cx - (cx - view.x) * r, y: cy - (cy - view.y) * r }; apply(); };
   function fit(all) {
     const low = port.clientHeight < 480 && port.clientWidth > 640, w = port.clientWidth - (low ? 380 : port.clientWidth < 700 ? 0 : 76), ht = port.clientHeight - (low ? 0 : dock.offsetHeight) - 12; // téléphone couché : le volet passe à droite
@@ -78,9 +89,10 @@ async function render(host, [gArg, pArg], ctx) {
     // Les générations s'écartent pour occuper la hauteur de l'écran.
     const want = rows > 1 ? Math.min(165, Math.max(62, ((ht - 78) / Math.min(1.55, (w - 24) / (box.x2 - box.x1)) - 92 - rows * H) / (rows - 1))) : gap; if (Math.abs(want - gap) > 5) { gap = want; draw(); }
     const k = Math.min(1.55, (w - 24) / (box.x2 - box.x1), (ht - 78) / (box.y2 - box.y1));
-    if (all || k >= .47) { const z = Math.max(.2, k), spare = Math.max(0, ht - 78 - (box.y2 - box.y1) * z); view = { k: z, x: (w - (box.x1 + box.x2) * z) / 2, y: ht - 6 - box.y2 * z - spare * .4 }; }
-    else { const z = Math.max(.6, Math.min(.85, k * 1.7)); view = { k: z, x: w / 2, y: Math.min(ht - H * z - 70, Math.max(ht * .38, ht - box.y2 * z - 14)) }; }
-    apply(); body.classList.toggle('moved', !all && k < .47); // au téléphone, le bouton « Tout afficher » n'apparaît que s'il sert
+    const near = broad ? .3 : .47; // en vue élargie, on accepte des portraits plus petits pour tout montrer
+    if (all || k >= near) { const z = Math.max(.2, k), spare = Math.max(0, ht - 78 - (box.y2 - box.y1) * z); view = { k: z, x: (w - (box.x1 + box.x2) * z) / 2, y: ht - 6 - box.y2 * z - spare * .4 }; }
+    else { const z = broad ? .42 : Math.max(.6, Math.min(.85, k * 1.7)); view = { k: z, x: w / 2, y: Math.min(ht - H * z - 70, Math.max(ht * .38, ht - box.y2 * z - 14)) }; }
+    apply(); body.classList.toggle('moved', !all && k < near); // au téléphone, le bouton « Tout afficher » n'apparaît que s'il sert
   }
   const leaves = ([x0, y0, x1, y1, x2, y2, x3, y3], n) => [.34, .62].map((t, i) => { const u = 1 - t, q = (a, b, c, d) => u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * c + t * t * t * d, x = q(x0, x1, x2, x3), y = q(y0, y1, y2, y3), side = (i + n) % 2 ? 1 : -1; return `<path class="lf${(i + n) % 3}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${side * 58})" d="M0 0C-6 -7 -5 -16 0 -21C5 -16 6 -7 0 0Z"/>`; }).join('');
   function draw(refit) {
@@ -88,7 +100,7 @@ async function render(host, [gArg, pArg], ctx) {
     if (!by.has(focus)) focus = data.persons.reduce((a, p) => by.get(p.id).kids.length + by.get(p.id).parents.length > by.get(a).kids.length + by.get(a).parents.length ? p.id : a, data.persons[0].id);
     if (sel && !by.has(sel)) sel = null;
     ctx.store.set('tree', { ...(ctx.store.get('tree') || {}), last: gid, [gid]: focus });
-    const { nodes, lines } = layout(by, focus, gap), x1 = Math.min(...nodes.map(n => n.x)), x2 = Math.max(...nodes.map(n => n.x)) + W, y1 = Math.min(...nodes.map(n => n.y)) - 30, y2 = Math.max(...nodes.map(n => n.y)) + H; box = { x1, x2, y1, y2: y2 + 62 }; rows = Math.round((y2 - H - y1 - 30) / (H + gap)) + 1;
+    const { nodes, lines } = layout(by, focus, gap, broad), x1 = Math.min(...nodes.map(n => n.x)), x2 = Math.max(...nodes.map(n => n.x)) + W, y1 = Math.min(...nodes.map(n => n.y)) - 30, y2 = Math.max(...nodes.map(n => n.y)) + H; box = { x1, x2, y1, y2: y2 + 62 }; rows = Math.round((y2 - H - y1 - 30) / (H + gap)) + 1;
     const pad = 90, ground = y2 + 46, cx = nodes.find(n => n.main).x + W / 2, low = nodes.filter(n => n.y + H === y2), solo = low.length === 1 && low[0].main;
     // Un bouquet de feuillage derrière chaque portrait, différent d'une personne à l'autre.
     const bush = n => { const r = i => ((n.id * 73 + i * 41) % 17) / 17, px = n.x + W / 2, py = n.y + 42; return [[-31, 6, 23], [30, 4, 24], [-19, -30, 26], [20, -30, 25], [0, 6, 48]].map(([dx, dy, q], i) => [px + dx + r(i) * 6 - 3, py + dy + r(i + 5) * 8 - 4, q + r(i + 9) * 5, (n.id + i) % 3]); };
@@ -99,8 +111,8 @@ async function render(host, [gArg, pArg], ctx) {
     const art = svg(`<svg class="links" width="${x2 - x1 + 2 * pad}" height="${y2 - y1 + 2 * pad}" viewBox="${x1 - pad} ${y1 - pad} ${x2 - x1 + 2 * pad} ${y2 - y1 + 2 * pad}" aria-hidden="true"><ellipse class="earth" cx="${cx}" cy="${ground + 1500}" rx="4200" ry="1500"/>${tufts}${stems}${lines.map(l => l.p ? `<path class="limb" stroke-width="${l.w}" d="M${l.p[0]} ${l.p[1]}C${l.p.slice(2).join(' ')}"/>` : '').join('')}${lines.filter(l => l.p).map((l, i) => leaves(l.p, i)).join('')}${at.season === 'winter' ? bushes.map(dot('snowcap', 6)).join('') : ''}${bushes.map(dot('leaf')).join('')}${lines.filter(l => l.cls).map(l => `<path class="bond" d="${l.d}"/>`).join('')}${hearts}</svg>`);
     art.style.left = x1 - pad + 'px'; art.style.top = y1 - pad + 'px';
     canvas.replaceChildren(art, ...nodes.map(n => { const p = by.get(n.id); return h('button.person', { 'data-id': n.id, class: `${n.main ? 'main' : ''}${p.dead ? ' dead' : ''}${n.id === sel ? ' sel' : ''}`, css: { left: n.x + 'px', top: n.y + 'px' }, 'aria-pressed': String(n.id === sel), onclick: () => { if (!dragged) choose(n.id); } }, avatar(p), h('span.plate', (({ l, em }) => h('b', { css: { '--em': em.toFixed(2) } }, l.map((t, i) => [i > 0 && h('br'), t])))(nameLines(p.first)), p.last && h('span', p.last), years(p) && h('small', years(p))), p.notes > 0 && h('em', { title: plural(p.notes, 'note') }, icon('note')), n.more && h('i', { title: 'D’autres proches ne sont pas affichés ici' }, '+')); }));
-    if (!body.contains(port)) body.replaceChildren(port, h('div.zoom', ibtn('plus', 'Agrandir', () => zoom(1.3)), ibtn('minus', 'Réduire', () => zoom(1 / 1.3)), ibtn('target', 'Tout afficher', () => fit(true))), dock);
-    drawDock(); if (refit) requestAnimationFrame(() => fit());
+    if (!body.contains(port)) body.replaceChildren(port, wider, h('div.zoom', ibtn('plus', 'Agrandir', () => zoom(1.3)), ibtn('minus', 'Réduire', () => zoom(1 / 1.3)), ibtn('target', 'Tout afficher', () => fit(true))), dock);
+    wider.hidden = !broad && layout(by, focus, gap, true).nodes.length <= nodes.length; wider.replaceChildren(icon(broad ? 'minus' : 'plus'), broad ? 'Resserrer' : 'Élargir'); wider.title = broad ? 'Revenir à la lignée directe' : 'Ajouter oncles, tantes, cousins, neveux et nièces'; drawDock(); if (refit) requestAnimationFrame(() => fit());
   }
   function choose(id) { sel = sel === id ? null : id; for (const e of canvas.querySelectorAll('.person')) { const on = +e.dataset.id === sel; e.classList.toggle('sel', on); e.setAttribute('aria-pressed', String(on)); } drawDock(); const e = sel && canvas.querySelector('.person.sel'); if (e) { const over = e.getBoundingClientRect().bottom - dock.getBoundingClientRect().top + 14; if (over > 0) { view.y -= over; apply(); } } }
   function drawDock() {

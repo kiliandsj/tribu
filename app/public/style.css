@@ -276,3 +276,5 @@ details{min-width:0;max-width:100%}
 @media(orientation:landscape) and (max-height:760px),(min-width:1000px){.revanche .gmain:not(.fmain){max-height:none}.revanche.fini{display:flex;flex-direction:column;align-items:center}.revanche.fini .ask{align-self:center}.revanche.fini .side{align-self:center;width:min(100%,420px)}.revanche .side .fchoice:has(.fopt){grid-template-columns:1fr}}
 @media(orientation:landscape) and (max-height:520px){.revanche .ask{min-height:0}.revanche .ask h1{font-size:1.3rem}.revanche .fopt{min-height:46px}.revanche.fini .ask{padding-top:8px;gap:6px}}
 @media(orientation:landscape) and (max-height:760px),(min-width:1000px){.revanche:not(.fini) .gstage:not(:has(.gtiles)){display:block}}
+/* Arbre : plus ou moins de branches */
+.wider{position:absolute;left:12px;top:12px;z-index:2;display:flex;align-items:center;gap:6px;min-height:44px;padding:0 16px 0 12px;border:0;border-radius:22px;background:var(--card);color:var(--ink);font:700 1rem Figtree;box-shadow:0 3px 14px #1c215026;cursor:pointer}.wider[hidden]{display:none}.wider .i{width:20px;height:20px;color:var(--c)}
