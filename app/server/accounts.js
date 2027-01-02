@@ -10,7 +10,7 @@ const SETUP = process.env.SETUP_CODE || token().slice(0, 10);
 if (!hasUsers()) console.log(`\n  Première ouverture : code d'installation = ${SETUP}\n`);
 
 const key = n => n.normalize('NFC').toLocaleLowerCase('fr');
-const me = u => ({ id: u.id, name: u.name, admin: !!u.is_admin, guest: u.guest > 0, until: u.guest > 0 ? u.guest : undefined, modules: userModules(u), groups: userGroups(u) });
+const me = u => ({ id: u.id, name: u.name, admin: !!u.is_admin, guest: u.guest > 0, until: u.guest > 0 ? u.guest : undefined, hidden: !!u.hidden, modules: userModules(u), groups: userGroups(u) });
 const freeName = (n, except = 0) => need(!get('SELECT 1 FROM users WHERE name_key=? AND id<>?', key(n), except), 409, 'Ce pseudo est déjà pris.');
 const PUB = { public: true };
 
@@ -65,6 +65,7 @@ route('POST', '/api/link/use', async ({ body, ip, res }) => {
   res.setHeader('Set-Cookie', openSession(uid)); return { ok: true };
 }, PUB);
 
+route('PUT', '/api/me/presence', ({ user, body }) => { run('UPDATE users SET hidden=? WHERE id=?', body.hidden ? 1 : 0, user.id); return { hidden: !!body.hidden }; });
 route('PUT', '/api/me', async ({ user, body }) => {
   const name = str(body.name, 30, 'Pseudo', true); freeName(name, user.id);
   if (body.code) {

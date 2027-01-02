@@ -101,15 +101,17 @@ function sweep() {
 }
 setInterval(() => { try { sweep(); } catch (e) { console.error(e); } }, 15e3).unref();
 
-export function arenaHome(u) { if (!playable(u).length) return null; const r = myRoom(u.id), v = r && roomView(r, u.id); return { invites: invitesOf(u.id), room: v ? { live: v.match?.playing ? v.match.id : null } : null }; }
+// Ce que les autres voient avant d'être dans le même salon : une personne masquée y passe pour absente.
+const seen = o => !o.hidden && online(o.id), mates = u => { const near = closeTo(u); return all('SELECT * FROM users WHERE disabled=0 AND id<>? ORDER BY name', u.id).filter(o => near(o) && playable(o).length); };
+export function arenaHome(u) { if (!playable(u).length) return null; const r = myRoom(u.id), v = r && roomView(r, u.id); return { here: mates(u).filter(seen).length, invites: invitesOf(u.id), room: v ? { live: v.match?.playing ? v.match.id : null } : null }; }
 export const arenaHistory = (uid, list, before, n) => all('SELECT m.*, p.place, p.beaten, p.left_at FROM arena_players p JOIN arena_matches m ON m.id=p.match WHERE p.user_id=? AND m.ended IS NOT NULL AND m.ended<? ORDER BY m.ended DESC LIMIT ?', uid, before, n).filter(m => list.includes(m.game)).map(m => {
   const l = playersOf(m.id), others = l.filter(p => p.id !== uid).sort((a, b) => a.place - b.place).map(p => p.name); return { game: m.game, at: m.ended, title: `Arène, ${others.length > 1 ? `${l.length} joueurs` : `contre ${others[0] || 'personne'}`}`, text: m.left_at ? 'Partie quittée' : `${m.place === 1 ? '1er' : m.place + 'e'} sur ${l.length}`, good: m.left_at ? -1 : m.place === 1 ? 1 : m.beaten ? 0 : -1, more: { link: 'arene/partie/' + m.id } }; });
 
 const A = (method, path, fn) => route(method, path, c => { need(playable(c.user).length, 403, 'Tu n’as accès à aucun jeu de l’Arène.'); return fn(c); });
 A('GET', '/api/arena', ({ user }) => {
-  const r = myRoom(user.id), near = closeTo(user), s = get('SELECT count(*) n, coalesce(sum(place=1 AND beaten>0),0) w, coalesce(sum(beaten),0) b FROM arena_players p JOIN arena_matches m ON m.id=p.match WHERE p.user_id=? AND m.ended IS NOT NULL AND p.left_at IS NULL', user.id);
+  const r = myRoom(user.id), s = get('SELECT count(*) n, coalesce(sum(place=1 AND beaten>0),0) w, coalesce(sum(beaten),0) b FROM arena_players p JOIN arena_matches m ON m.id=p.match WHERE p.user_id=? AND m.ended IS NOT NULL AND p.left_at IS NULL', user.id);
   return { room: r ? roomView(r, user.id) : null, invites: invitesOf(user.id), stats: { played: s.n, won: s.w, beaten: s.b },
-    people: all('SELECT * FROM users WHERE disabled=0 AND id<>? ORDER BY name', user.id).filter(o => near(o) && playable(o).length).map(o => ({ id: o.id, name: o.name, online: online(o.id), guest: o.guest > 0 })).sort((a, b) => b.online - a.online) };
+    people: mates(user).map(o => ({ id: o.id, name: o.name, online: seen(o), guest: o.guest > 0 })).sort((a, b) => b.online - a.online) };
 });
 A('POST', '/api/arena/rooms', ({ user, body }) => {
   const old = myRoom(user.id); if (old) leave(old.id, user.id); const l = playable(user), last = get('SELECT game, choice, opts FROM arena_rooms WHERE host=? ORDER BY id DESC LIMIT 1', user.id), g = last && l.includes(last.game) ? last.game : l.includes('long') ? 'long' : l[0], c = last?.game === g && arenaOf(g).choices.some(x => x[0] === last.choice) ? last.choice : arenaOf(g).first, now = Date.now();

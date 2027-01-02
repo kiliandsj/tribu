@@ -72,6 +72,10 @@ test('géographie : préfectures et massifs', async () => {
 const open = async c => { const ac = new AbortController(), r = await fetch(c.base + '/api/events', { headers: { Cookie: c.c }, signal: ac.signal }); (async () => { try { for await (const _ of r.body); } catch { /* fermé */ } })(); return () => ac.abort(); };
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const play = (c, m, b) => c.ok('POST', `/arena/match/${m}/play`, b);
+test('arène : présence visible ou masquée', async () => {
+  const see = async () => (await A.ok('GET', '/arena')).people.find(p => p.id === bob.id).online; assert.equal(await see(), false); const shut = await open(B); assert.equal(await see(), true); assert.equal((await A.ok('GET', '/home')).arena.here, 1);
+  await B.ok('PUT', '/me/presence', { hidden: true }); assert.equal(await see(), false); assert.equal((await A.ok('GET', '/home')).arena.here, 0); assert.equal((await B.ok('GET', '/state')).me.hidden, true); await B.ok('PUT', '/me/presence', { hidden: false }); assert.equal(await see(), true); shut(); await wait(200);
+});
 test('arène : salon, sudoku à deux, pénalité, victoire, départ', async () => {
   const shut = [await open(A)]; await B.no(404, 'POST', '/arena/rooms', { people: [dan.id] }); const r = await A.ok('POST', '/arena/rooms', { people: [bob.id] }), R = `/arena/rooms/${r.id}/`; await D.no(404, 'POST', R + 'join'); assert.equal((await B.ok('GET', '/arena')).invites[0].host, 'Kil'); assert.equal((await B.ok('GET', '/home')).arena.invites.length, 1);
   await A.no(400, 'POST', R + 'choose', { game: 'chess', choice: 'x' }); await A.ok('POST', R + 'choose', { game: 'sudoku', choice: 'facile' }); await A.no(409, 'POST', R + 'start'); await B.no(403, 'POST', R + 'choose', { game: 'sudoku', choice: 'expert' }); await B.ok('POST', R + 'join'); await A.no(409, 'POST', R + 'start'); shut.push(await open(B)); await B.no(403, 'POST', R + 'start');

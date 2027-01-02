@@ -13,7 +13,7 @@ const calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
 // Monument dans l'espace Jeux : rien d'autre que son nom, sauf si on t'y attend.
 export function monument(a) {
   if (!a) return null; const inv = a.invites[0], live = a.room?.live;
-  return h('a.monument', { href: live ? '#/arene/partie/' + live : '#/arene', class: inv || live ? 'lit' : '' }, arenaArt(inv || live || a.room), h('span.plate', h('b', 'L’Arène'), h('span', live ? 'Ta partie t’attend' : inv ? `${inv.host} t’y attend` : a.room ? 'Ton salon est ouvert' : 'Jouer à plusieurs')));
+  return h('a.monument', { href: live ? '#/arene/partie/' + live : '#/arene', class: inv || live ? 'lit' : '' }, arenaArt(inv || live || a.room), h('span.plate', h('b', 'L’Arène'), h('span', live ? 'Ta partie t’attend' : inv ? `${inv.host} t’y attend` : a.room ? 'Ton salon est ouvert' : a.here ? `${plural(a.here, 'personne')} en ligne` : 'Jouer à plusieurs')));
 }
 export const arenaPlace = a => a && (a.room?.live ? { text: 'Arène : ta partie t’attend', action: ['Rejoindre', 'arene/partie/' + a.room.live] } : a.invites.length ? { text: `${a.invites[0].host} t’attend dans l’Arène`, action: ['Répondre', 'arene'] } : null);
 
@@ -30,9 +30,14 @@ function pickPeople(people, label, done, guest) {
 async function lounge(host, ctx, games) {
   let d, dead = false, last = ''; const of = id => games.find(g => g.id === id), post = (a, b) => api('POST', `/arena/rooms/${d.room.id}/${a}`, b), page = (title, ...k) => h('main.page.arenapage', h('header.bar', ibtn('back', 'Retour', () => ctx.go(ctx.gamesOnly() ? '' : 'jeux'), 'back'), h('h1', title)), ...k);
   const join = r => act(async () => { await api('POST', `/arena/rooms/${r.id}/join`); await load(); });
+  // Qui est là, dès l'entrée : on touche ceux qu'on veut inviter, et le salon s'ouvre avec eux.
+  const chosen = new Set();
   function entry() {
-    const inv = d.invites; return page('L’Arène', h('div.amphi', arenaArt(true)), inv.length ? inv.map(r => h('section.call2', h('h2', `${r.host} t’attend`), h('div.row', h('button.btn', { onclick: act(async () => { await api('POST', `/arena/rooms/${r.id}/decline`); await load(); }) }, 'Pas maintenant'), h('button.btn.main', { onclick: join(r) }, 'Entrer')))) : h('p.lead', 'Un salon, tes amis, et vous enchaînez les jeux.'),
-      h('button.btn.wide', { class: inv.length ? '' : 'main', onclick: () => pickPeople(d.people, n => n ? `Inviter ${plural(n, 'personne')}` : 'Choisis au moins une personne', async l => { await api('POST', '/arena/rooms', { people: l }); await load(); }, ctx.me.guest) }, 'Ouvrir un salon'),
+    const inv = d.invites, open = async l => { await api('POST', '/arena/rooms', { people: l }); chosen.clear(); await load(); }, here = d.people.filter(p => p.online); for (const id of chosen) if (!here.some(p => p.id === id)) chosen.delete(id);
+    const go = h('button.btn.wide', { class: inv.length ? '' : 'main', onclick: act(async () => { if (chosen.size) await open([...chosen]); else pickPeople(d.people, n => n ? `Inviter ${plural(n, 'personne')}` : 'Choisis au moins une personne', open, ctx.me.guest); }) }), tell = () => { go.textContent = chosen.size ? `Inviter ${chosen.size > 2 ? plural(chosen.size, 'personne') : names(here.filter(p => chosen.has(p.id)).map(p => p.name))}` : 'Ouvrir un salon'; }; tell();
+    const around = d.people.length > 0 && h('section.around', h('h2', here.length ? 'En ligne' : 'Personne en ligne pour l’instant'), here.length > 0 && h('div.crew.pick', { class: here.length > 6 ? 'many' : '' }, here.map(p => h('button', { 'aria-pressed': String(chosen.has(p.id)), onclick: e => { chosen.has(p.id) ? chosen.delete(p.id) : chosen.add(p.id); e.currentTarget.setAttribute('aria-pressed', String(chosen.has(p.id))); tell(); } }, face(p.name, p), h('b', p.name), p.guest && h('small', 'Invité')))), ctx.me.hidden && h('p.muted', 'Les autres ne voient pas que tu es là.'));
+    return page('L’Arène', h('div.amphi', arenaArt(true)), inv.length ? inv.map(r => h('section.call2', h('h2', `${r.host} t’attend`), h('div.row', h('button.btn', { onclick: act(async () => { await api('POST', `/arena/rooms/${r.id}/decline`); await load(); }) }, 'Pas maintenant'), h('button.btn.main', { onclick: join(r) }, 'Entrer')))) : h('p.lead', 'Un salon, tes amis, et vous enchaînez les jeux.'), around,
+      go,
       d.stats.played > 0 && h('details.quiet', h('summary', 'Mon palmarès', icon('down')), h('div.figures.three', [[d.stats.played, d.stats.played > 1 ? 'parties' : 'partie'], [d.stats.won, d.stats.won > 1 ? 'victoires' : 'victoire'], [d.stats.beaten, d.stats.beaten > 1 ? 'adversaires battus' : 'adversaire battu']].map(([n, l]) => h('div', h('b', n), h('small', l))))));
   }
   function chooseGame() {
@@ -57,7 +62,7 @@ async function lounge(host, ctx, games) {
         : h('section.stagecard', h('div.gamepick', icon(x?.icon || 'dice'), h('span.grow', h('b', x?.name || 'Jeu'), h('small', x?.arena.say || '')), r.mine && h('button.link', { onclick: chooseGame }, 'Changer')),
           r.mine ? [h('div.setline', r.brief && h('p.brief', r.brief), h('button.btn.wide', { onclick: tune }, icon('gear'), 'Régler la partie')), h('button.btn.main.wide.launch', { disabled: ready < 2, onclick: act(async () => { await post('start'); }) }, ready < 2 ? 'En attente d’un adversaire' : `Lancer à ${ready}`)] : [r.brief && h('p.brief', r.brief), h('p.lead', `${r.host} va lancer la partie.`)]));
   }
-  function draw() { if (dead) return; const key = JSON.stringify([d.room, d.invites, d.stats]); if (key === last) return; last = key; host.replaceChildren(d.room ? room() : entry()); }
+  function draw() { if (dead) return; const key = JSON.stringify([d.room, d.invites, d.stats, d.room ? 0 : d.people]); if (key === last) return; last = key; host.replaceChildren(d.room ? room() : entry()); }
   async function load() { d = await api('GET', '/arena'); draw(); }
   asks.forEach(t => t.remove()); asks.clear(); world(true); await load(); const again = () => load().catch(() => {}), tick = setInterval(() => !document.hidden && again(), 5000), off = [ctx.on('arena', e => { if (e.room && d.room?.id === e.room.id) { d.room = e.room; draw(); } else again(); }), ctx.on('resume', again)];
   return () => { dead = true; clearInterval(tick); off.forEach(f => f()); };

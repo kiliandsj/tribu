@@ -1,4 +1,4 @@
-import { h, api, form, field, input, act, toast } from '../ui.js';
+import { h, api, form, field, input, act, toast, check, oops } from '../ui.js';
 import { moment, sky, crest } from '../scene.js';
 export const gate = (ctx, title, text, ...k) => { const at = moment(); return h('main.scene.gatescene', { class: at.phase + ' ' + at.season }, sky(at), h('div.gateland', crest(0), h('div.gate', h('h1', title), text && h('p', text), ...k))); };
 const code = (o = {}) => input({ type: 'password', required: true, minlength: 6, maxlength: 100, autocomplete: 'new-password', ...o });
@@ -33,6 +33,7 @@ export function profile(host, _, ctx) {
   drawInstall(); const off = ctx.on('install', drawInstall);
   host.append(ctx.page('Mon compte', {}, inst,
     h('section.card', h('h2', 'Pseudo et mot de passe'), form([field('Pseudo', n), field('Mot de passe actuel', cur, 'Seulement pour en changer.'), field('Nouveau mot de passe', c)], 'Enregistrer', async () => { await api('PUT', '/me', { name: n.value, current: cur.value, code: c.value }); toast('Compte mis à jour'); ctx.reload(); })),
+    h('section.card', h('h2', 'Présence'), check('Masquer quand je suis en ligne', ctx.me.hidden, async e => { const box = e.target; try { ctx.me.hidden = (await api('PUT', '/me/presence', { hidden: box.checked })).hidden; toast(box.checked ? 'Tu n’apparais plus en ligne' : 'Tu apparais de nouveau en ligne'); } catch (x) { box.checked = !box.checked; oops(x); } }), h('p.muted', 'Dans l’Arène, les autres te verront absent. Tu peux toujours être invité, et tu redeviens visible dans un salon que tu rejoins.')),
     h('section.card', h('h2', 'Mes groupes'), h('p', ctx.me.groups.map(g => g.name).join(', ') || 'Aucun groupe pour l’instant.')),
     h('button.btn', { onclick: act(async () => { await api('POST', '/logout'); ctx.store.del('solo'); ctx.go(''); ctx.reload(); }) }, 'Se déconnecter')));
   return off;
