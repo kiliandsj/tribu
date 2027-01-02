@@ -174,3 +174,7 @@ test('ciel : positions comparées à des éphémérides de référence, lieu par
   const c = JSON.parse(readFileSync(new URL('../public/sky/ciel.json', import.meta.url))); const has = f => { try { return readFileSync(new URL('../public/sky/' + f + '.webp', import.meta.url)).length > 300; } catch { return false; } }; for (const o of c.objets) { if (o.v) assert.ok(has('vues/' + o.v), o.id); if (o.p) assert.ok(o.p.length === 2 && has('photos/' + o.id.toLowerCase().replaceAll(' ', '-')), o.id); }
   assert.ok(c.objets.length > 140 && c.objets.every(o => o.x && [0, 1, 2].includes(o.f) && o.ra >= 0 && Math.abs(o.de) <= 90));
 });
+test('échecs : rien ne masque les coups possibles, et le style de chaque jeu reste chez lui', () => {
+  const css = readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
+  for (const c of ['lt', 'dk', 'to', 'take', 'hint', 'last', 'wrong']) assert.ok(!new RegExp(`(^|[},\\n])\\.${c}[{,:]`).test(css), c); // ces noms ne servent qu'aux cases de l'échiquier
+});

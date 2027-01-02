@@ -3,6 +3,7 @@ import { fullscreen } from '../play.js';
 import { gainCard, gameLevel, confetti } from './progress.js';
 import { recent } from './history.js';
 import { globeArt } from '../scene.js';
+import { grid } from './rivals.js';
 import { THEMES, QUIZZES, MODES, POINTS, NEAR, FAR, cityPoints } from '../shared/geo.js';
 
 const SELF = { name: 'Géographie', titles: ['Hameau', 'Village', 'Ville', 'Région', 'Pays', 'Monde'] }, NS = 'http://www.w3.org/2000/svg', TILES = { pc: 'Paris et petite couronne' };
@@ -117,7 +118,12 @@ async function play(host, ctx) {
 
 // ---- Dans l'Arène ----
 const arena = {
-  say: 'Mêmes lieux pour tous, chacun à son rythme',
+  say: 'Mêmes lieux pour tous, chacun à son rythme', recapName: 'Lieu par lieu',
+  recap(m, v) {
+    const box = h('div.stack'), layer = QUIZZES.find(q => q.id === m.quiz)?.layer, city = layer === 'city', dot = (k, t) => h('i.k', { class: k ? k > 2 ? 'k3' : 'k1' : '', role: 'img', 'aria-label': t });
+    if (v.sheet && m.ids) load().then(d => box.append(!city && h('p.muted.keyline', h('span', h('i.k'), 'du premier coup'), h('span', h('i.k.k1'), 'après une erreur ou deux'), h('span', h('i.k.k3'), 'raté')), grid(v.sheet, m.ids.map(id => d[layer][id].n), c => c === null ? '–' : city ? `${num(c)} km` : dot(c, c ? c > 2 ? 'Raté' : plural(c, 'erreur') : 'Du premier coup')))).catch(() => {});
+    return box;
+  },
   async open({ v, send }) {
     const data = await load(), quiz = QUIZZES.find(q => q.id === v.mine.quiz), layer = quiz.layer, city = layer === 'city', ask = h('div.ask', { role: 'status', 'aria-live': 'polite' }), side = h('div.side'), bar = h('i'), score = h('b'), help = h('p.help'), timers = []; let m = v.mine, lock = false, dead = false, shown = -1;
     const map = buildMap(data, layer, p => city ? !lock && m.target && pins.place(p) : pick(p), quiz.big), pins = city && pinner(map, confirm), later = (f, ms) => timers.push(setTimeout(() => !dead && f(), ms)); side.append(h('div.gstats', h('div.track', bar), score), city ? pins.button : '', help);

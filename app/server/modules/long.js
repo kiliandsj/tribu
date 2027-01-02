@@ -10,7 +10,7 @@ import { plain } from '../../public/shared/word.js';
 exec(`CREATE TABLE IF NOT EXISTS long_games(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users ON DELETE CASCADE, kind TEXT NOT NULL, day TEXT NOT NULL, draws TEXT NOT NULL, words TEXT NOT NULL, round INTEGER NOT NULL DEFAULT 0, until INTEGER, ended INTEGER, points INTEGER, max INTEGER);
 CREATE INDEX IF NOT EXISTS long_user ON long_games(user_id,kind,day);
 CREATE TABLE IF NOT EXISTS long_duels(id INTEGER PRIMARY KEY, p1 INTEGER NOT NULL REFERENCES users ON DELETE CASCADE, p2 INTEGER NOT NULL REFERENCES users ON DELETE CASCADE, state TEXT NOT NULL, created INTEGER NOT NULL, start_at INTEGER, draws TEXT, w1 TEXT, w2 TEXT, ended INTEGER, winner INTEGER, reason TEXT, s1 INTEGER, s2 INTEGER, max INTEGER);`);
-const SIZE = 9, ROUNDS = 5, SOLO = 6e4, GROUP = 45e3, PAUSE = 10e3, LATE = 700;
+const SIZE = 9, ROUNDS = 5, SOLO = 6e4, GROUP = 45e3, PAUSE = 13e3, LATE = 700;
 
 // ---- Dictionnaire et tirages ----
 const [seedLine, wordLine] = readFileSync(new URL('../data/lettres.txt', import.meta.url), 'utf8').trim().split('\n'), SEEDS = seedLine.split(' ');
@@ -70,10 +70,11 @@ const arena = {
   },
   look(d, p, { start, now, over }) {
     const round = over ? ROUNDS - 1 : Math.min(ROUNDS - 1, Math.floor((now - start) / STEP)), t = start + round * STEP, play = !over && now < t + GROUP, k = closed(start, now, over);
-    return { phase: play ? 'play' : 'recap', round, n: ROUNDS, letters: d.draws[round], until: over ? null : play ? t + GROUP : t + STEP, span: GROUP, words: play ? sorted(p.data.w[round]) : [],
+    return { phase: play ? 'play' : 'recap', sealed: !play && !over && now > t + GROUP + LATE, round, n: ROUNDS, letters: d.draws[round], until: over ? null : play ? t + GROUP : t + STEP, span: GROUP, words: play ? sorted(p.data.w[round]) : [],
       results: d.draws.slice(0, k).map((x, i) => ({ letters: x, mine: show(longest(p.data.w[i])), len: longest(p.data.w[i]).length, max: solve(x).len, best: solve(x).best })) };
   },
-  rate(d, p, { start, now, over }) { const k = closed(start, now, over), n = tally(p, k), cur = over || k > ROUNDS - 1 ? 0 : longest(p.data.w[k]).length; return { sort: [n], value: String(n), note: over ? 'lettres' : cur ? `mot de ${cur} lettres` : null }; },
+  turn: (d, p, i) => { const w = longest(p.data.w[i]); return { text: show(w), points: w.length }; },
+  rate(d, p, { start, now, over }) { const k = closed(start, now, over), n = tally(p, k), cur = over || k > ROUNDS - 1 ? 0 : longest(p.data.w[k]).length; return { sort: [n], value: `${n} lettre${n > 1 ? 's' : ''}`, note: over ? `${d.draws.filter((x, i) => longest(p.data.w[i]).length === solve(x).len).length} sur ${ROUNDS} au maximum` : cur ? `mot de ${cur} lettres` : null }; },
   reward: (d, p) => lines('Cinq tirages', XP.arena, tally(p, ROUNDS), d.draws.reduce((s, x) => s + solve(x).len, 0)),
 };
 const L = defineModule({ id: 'long', name: 'Mot le plus long', game: true, badges, rules, history, arena, home: u => { const d = dayGame(u.id); return { daily: d?.ended ? { points: d.points, max: d.max } : null, days: streaks(u.id).now }; } });

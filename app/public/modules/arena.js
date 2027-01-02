@@ -55,7 +55,7 @@ async function lounge(host, ctx, games) {
 
 // ---- Partie ----
 async function match(host, id, ctx, games) {
-  let v, skew = 0, ui, fs, shown = '', asked = 0, dead = false, over = false, waiting; const now = () => Date.now() + skew, main = h('main.game'), time = h('span.time'), go = h('p.tminus', '');
+  let v, skew = 0, ui, fs, shown = '', asked = 0, dead = false, over = false, waiting, late = 0; const now = () => Date.now() + skew, main = h('main.game'), time = h('span.time'), go = h('p.tminus', '');
   const send = async (a, b) => { const r = await api('POST', `/arena/match/${id}/${a}`, b); apply(r.match); return r.reply; }, load = async () => apply(await api('GET', '/arena/match/' + id));
   function apply(n) { if (dead || (v && n.now < v.now)) return; v = n; skew = n.now - Date.now(); draw().catch(oops); }
   const row = p => h('li', { class: (p.me ? 'me' : '') + (p.left ? ' out' : '') }, h('b', p.left ? '–' : p.place), h('span.grow', p.me ? 'Toi' : p.name, (p.left || p.note) && h('small', p.left ? 'Parti' : p.note)), h('span', p.value));
@@ -73,6 +73,8 @@ async function match(host, id, ctx, games) {
       if (waiting) { const l = v.board.filter(p => !p.done && !p.left); waiting.replaceChildren(h('h2', 'Terminé'), h('p', l.length > 3 ? `${l.length} joueurs n’ont pas fini.` : l.length ? `${names(l.map(p => p.name))} ${l.length > 1 ? 'jouent' : 'joue'} encore.` : 'Calcul du classement…'), h('ol.ranks', v.board.filter((p, i) => i < 5 || p.me).map(row))); }
     }
     if (v.state === 'over' && !over) { over = true; const wait = shown === '' || !ui?.update ? 0 : ui.pause || 0; if (ui?.update) ui.update(v.mine, v); setTimeout(() => !dead && result(), wait); }
+    // Les réponses des autres arrivent juste après la fin de la manche, une fois les derniers envois reçus.
+    if (v.state === 'play' && v.mine.phase === 'recap' && !v.turn && !late) late = setTimeout(() => { late = 0; if (!dead && !over) load().catch(() => {}); }, 700);
     beat();
   }
   function result() {
@@ -81,8 +83,8 @@ async function match(host, id, ctx, games) {
     host.replaceChildren(h('main.page.arenapage.final', h('header.bar', ibtn('back', 'Retour au salon', () => ctx.go('arene'), 'back'), h('h1', '')), won && !calm() && confetti(),
       h('h2.verdict', me.left ? 'Partie quittée' : won ? 'Tu gagnes' : me.beaten === 0 && n > 1 && v.board.some(p => p.place === 1 && p.me) ? 'Égalité' : `Tu termines ${nth(me.place)}`),
       h('div.podium', pod.map(p => h('div', { class: `p${Math.min(3, p.place)}` + (p.me ? ' me' : '') }, face(p.name), h('b', p.me ? 'Toi' : p.name), h('span.step', h('strong', p.place), h('small', p.value))))),
-      n > 3 && h('details.quiet', h('summary', 'Classement complet', icon('down')), h('ol.ranks', v.board.map(row))), g?.arena.recap && h('details.quiet', h('summary', g.arena.recapName, icon('down')), g.arena.recap(v.mine)),
-      v.gain && gainCard(g, v.gain, true), h('button.btn.main.wide', { onclick: () => ctx.go('arene') }, v.open ? 'Retour au salon' : 'Retour à l’Arène')));
+      v.gain && gainCard(g, v.gain, true), h('button.btn.main.wide', { onclick: () => ctx.go('arene') }, v.open ? 'Retour au salon' : 'Retour à l’Arène'),
+      n > 1 && [h('h2.sec', 'Les résultats de chacun'), h('ol.ranks', v.board.map(row))], g?.arena.recap && [h('h2.sec', g.arena.recapName), g.arena.recap(v.mine, v)]));
   }
   function beat() {
     if (!v || dead) return;

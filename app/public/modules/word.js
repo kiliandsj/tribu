@@ -45,7 +45,7 @@ async function play(host, ctx, slot) {
 }
 // ---- Dans l'Arène ----
 const arena = {
-  say: 'Même mot pour tous, le moins d’essais gagne', recapName: 'Voir le mot', recap: m => h('div.card', answer(m.word, m.done?.solved ? 'Trouvé' : 'Le mot était', m.done?.solved)),
+  say: 'Même mot pour tous, le moins d’essais gagne', recapName: 'Les essais de chacun', recap: (m, v) => h('div.card.stack', answer(m.word, 'Le mot était'), v.sheet && h('div.tries', v.sheet.map(p => h('div', h('b', p.me ? 'Toi' : p.name), h('div.wg', p.cells.map(({ w, m }) => h('span', [...w].map((c, i) => h('i', { class: 'm' + m[i] }, c))))), !p.cells.length && h('small', 'Aucun essai'))))),
   open({ send }) {
     let rows = -1; const wb = wordBoard(async word => { const r = await send({ word }); return r.refused; }), side = h('div.side', wb.help, wb.pad);
     return { cls: 'wordgame', nodes: [h('div.stage', wb.grid), side], side, pause: 1500, key: wb.key, update(n) { if (n.rows.length === rows && !n.done) return; const flip = rows >= 0 && n.rows.length > rows; if (n.rows.length !== rows) wb.clear(); if (n.rows.length === rows && n.done) { return; } rows = n.rows.length; wb.set(n, flip); } };

@@ -45,8 +45,9 @@ const arena = {
     const m = p.data.m, i = m.length - 1, want = d.ids[i]; if (body.i !== i || !d.ids.includes(body.id) && !CODES[quizOf(d.quiz).layer].includes(body.id)) return { idle: true };
     const hit = body.id === want; if (!hit) m[i]++; if (hit || m[i] >= 3) { if (m.length === d.ids.length) p.done = now; else m.push(0); } return { hit, errors: m[i], want: hit || m[i] >= 3 ? want : null };
   },
-  look: (d, p) => ({ quiz: d.quiz, total: d.ids.length, i: p.done ? d.ids.length : at(p), target: p.done ? null : d.ids[at(p)], errors: p.done || p.data.c ? 0 : p.data.m.at(-1), points: scored(p) }),
-  rate: (d, p, { start, now }) => ({ sort: [scored(p), -(p.done || now)], value: scored(p).toLocaleString('fr-FR'), note: p.done ? `${Math.floor((p.done - start) / 6e4)} min ${String(Math.floor((p.done - start) / 1000) % 60).padStart(2, '0')}` : `${at(p)} sur ${d.ids.length}` }),
+  look: (d, p, { over }) => ({ quiz: d.quiz, total: d.ids.length, i: p.done ? d.ids.length : at(p), target: p.done ? null : d.ids[at(p)], ids: over ? d.ids : undefined, errors: p.done || p.data.c ? 0 : p.data.m.at(-1), points: scored(p) }),
+  rate: (d, p, { start, now }) => ({ sort: [scored(p), -(p.done || now)], value: scored(p).toLocaleString('fr-FR') + ' pts', note: p.done ? `${Math.floor((p.done - start) / 6e4)} min ${String(Math.floor((p.done - start) / 1000) % 60).padStart(2, '0')}` : `${at(p)} sur ${d.ids.length}` }),
+  cells: (d, p) => { const l = p.data.c || (p.done ? p.data.m : p.data.m.slice(0, -1)); return d.ids.map((_, i) => l[i] ?? null); }, // distance en km, ou nombre d'erreurs ; null : pas atteint
   reward: (d, p) => { const q = quizOf(d.quiz); return [[q.name, q.xp * scored(p) / (100 * q.count)]]; },
 };
 const G = defineModule({ id: 'geo', name: 'Géographie', game: true, badges, rules, history, arena, home: u => ({ played: played(u.id), regions: num(`SELECT max(points) n FROM geo_games WHERE user_id=? AND quiz='reg'`, u.id) }) });

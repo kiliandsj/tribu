@@ -2,6 +2,7 @@
 // on reste ensemble d'une partie à l'autre, avec un score de soirée (un point par adversaire battu).
 // Un jeu s'y branche avec defineModule({ arena }) : { choices, first, minutes | end(data, start), setup(choix), seat(data),
 //   play(data, joueur, { action, body, now, start }), look(data, joueur, { start, now, over }), rate(data, joueur, { start, now, over }), reward(data, joueur) }
+//   turn(data, joueur, i) → { text, note, points } pour les jeux en manches, cells(data, joueur) pour le détail final ;
 //   joueur = { data, done, left } ; rate renvoie { sort: [nombres, le plus grand gagne], value: texte court, note }.
 import { all, get, run, exec, tx } from './db.js';
 import { need, id, route, modules, userModules, closeTo, send, online } from './core.js';
@@ -30,13 +31,20 @@ function standing(m, players, now) { // classement, ex æquo compris ; ceux qui 
   const a = arenaOf(m.game), over = !!m.ended, l = players.map(p => ({ p, r: a.rate(m.data, p, { start: m.start_at, now, over }) })).map(x => ({ ...x, s: [x.p.left ? 0 : 1, ...x.r.sort] })).sort((x, y) => cmp(x.s, y.s));
   l.forEach((x, i) => { x.place = i && !cmp(l[i - 1].s, x.s) ? l[i - 1].place : i + 1; x.beaten = l.filter(y => cmp(x.s, y.s) < 0).length; }); return l;
 }
+// Les réponses de chacun pour une manche finie, de la meilleure à la moins bonne.
+function roundOf(a, m, players, i, uid) {
+  return players.map(p => ({ name: p.name, me: p.id === uid, ...a.turn(m.data, p, i), total: Array.from({ length: i + 1 }, (_, k) => a.turn(m.data, p, k).points).reduce((x, y) => x + y, 0) })).sort((x, y) => y.points - x.points || y.total - x.total);
+}
+const SHOWN = 4; // colonnes du détail final : les premiers, et soi
+function sheetOf(a, m, players, uid, l) { const top = l.filter((x, i) => i < SHOWN - 1 || x.p.id === uid).slice(0, SHOWN); return top.map(({ p }) => ({ name: p.name, me: p.id === uid, cells: a.cells(m.data, p) })); }
 function matchView(m, uid) {
   const now = Date.now(), a = arenaOf(m.game), players = playersOf(m.id), me = players.find(p => p.id === uid), base = { id: m.id, room: m.room, game: m.game, choice: labelOf(m.game, m.choice), now, startAt: m.start_at, until: m.until, endedAt: m.ended };
   if (now < m.start_at && !m.ended) return { ...base, state: 'count', names: players.map(p => p.name), board: [] };
-  const over = !!m.ended, free = over || !!me.done, host = get('SELECT host, open FROM arena_rooms WHERE id=?', m.room);
+  const over = !!m.ended, free = over || !!me.done, host = get('SELECT host, open FROM arena_rooms WHERE id=?', m.room), mine = a.look(m.data, me, { start: m.start_at, now, over }), l = free ? standing(m, players, now) : [];
   return { ...base, state: over ? 'over' : 'play', host: host?.host === uid, open: !!host?.open, done: !!me.done, left: !!me.left, // Pendant la partie, rien sur les autres : le classement n'arrive qu'une fois que l'on a fini.
-    board: !free ? [] : standing(m, players, now).map(({ p, r, place, beaten }) => ({ name: p.name, me: p.id === uid, place, beaten, value: r.value, note: r.note || null, done: !!p.done, left: !!p.left })),
-    mine: a.look(m.data, me, { start: m.start_at, now, over }), gain: over ? gainOf(uid, 'arena:' + m.id) : null };
+    board: l.map(({ p, r, place, beaten }) => ({ name: p.name, me: p.id === uid, place, beaten, value: r.value, note: r.note || null, done: !!p.done, left: !!p.left })),
+    turn: a.turn && !over && mine.sealed ? roundOf(a, m, players, mine.round, uid) : null, rounds: a.turn && over ? mine.results.map((_, i) => roundOf(a, m, players, i, uid)) : null, sheet: a.cells && over ? sheetOf(a, m, players, uid, l) : null,
+    mine, gain: over ? gainOf(uid, 'arena:' + m.id) : null };
 }
 const pingMatch = (m, by) => { for (const { user_id } of all('SELECT user_id FROM arena_players WHERE match=? AND left_at IS NULL AND (? OR done IS NOT NULL OR user_id=?)', m.id, m.ended ? 1 : 0, by || 0)) if (online(user_id)) send(user_id, 'match', { match: matchView(m, user_id) }); };
 function settle(m) {

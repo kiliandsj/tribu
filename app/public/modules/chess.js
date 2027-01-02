@@ -12,11 +12,18 @@ const level = r => r < 1000 ? 'débutant' : r < 1300 ? 'facile' : r < 1600 ? 'mo
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 // ---- Échiquier : toucher ou glisser, coups possibles affichés, pièces animées ----
-function chessboard(onMove) {
-  const s = { g: null, side: 'w', sel: null, last: [], hint: null, lock: true, bad: null }, els = new Map();
+function chessboard(onMove, onPick) {
+  const s = { g: null, side: 'w', sel: null, last: [], hint: null, lock: true, bad: null, why: null }, els = new Map();
   const xy = q => { const f = FILES.indexOf(q[0]), r = +q[1] - 1; return s.side === 'w' ? [f, 7 - r] : [7 - f, r]; }, sqAt = (x, y) => s.side === 'w' ? FILES[x] + (8 - y) : FILES[7 - x] + (y + 1);
   const cells = Array.from({ length: 64 }, (_, i) => h('button.sq', { class: (i % 8 + (i >> 3)) % 2 ? 'dk' : 'lt', onclick: e => { if (e.detail === 0) tap(sqAt(i % 8, i >> 3)); } })), men = h('div.men'), el = h('div.chess', { role: 'group', 'aria-label': 'Échiquier' }, h('div.sqs', cells), men);
   const put = (e, q) => { const [x, y] = xy(q); e.style.transform = `translate(${x * 100}%,${y * 100}%)`; };
+  // Une pièce sans coup possible : clouée, incapable de parer l'échec, ou simplement bloquée.
+  function stuck(q) {
+    if (!q || targets(q).length) return null; const p = s.g.get(q), n = NAMES[p.type], foe = p.color === 'w' ? 'b' : 'w', king = s.g.board().flat().find(c => c && c.type === 'k' && c.color === p.color)?.square, la = p.type === 'r' || p.type === 'q' ? 'Cette' : 'Ce', e = la === 'Cette' ? 'e' : '';
+    if (s.g.inCheck()) return { from: s.g.attackers(king, foe), title: 'Ton roi est en échec', text: `${la} ${n} ne peut pas le protéger. Joue une pièce qui pare l’échec.` };
+    if (p.type !== 'k') { const c = new Chess(s.g.fen()); c.remove(q); const by = c.attackers(king, foe); if (by.length) return { from: by, title: `${la} ${n} est cloué${e}`, text: `En bougeant, ${e ? 'elle' : 'il'} laisserait ton roi en prise.` }; }
+    return { from: [], title: `${la} ${n} est bloqué${e}`, text: p.type === 'k' ? 'Toutes ses cases sont occupées ou attaquées.' : 'Aucune case n’est libre pour son déplacement.' };
+  }
   const targets = q => s.g.moves({ square: q, verbose: true });
   function draw(jump) {
     const now = new Map(); for (const row of s.g.board()) for (const c of row) if (c) now.set(c.square, c.color + c.type);
@@ -28,8 +35,9 @@ function chessboard(onMove) {
     free.forEach(e => e.remove()); els.forEach((e, q) => put(e, q)); paint();
   }
   function paint() {
+    if (s.sel !== s.why?.q) { const w = stuck(s.sel); if (w || s.why?.w) onPick?.(w); s.why = { q: s.sel, w }; } const threat = new Set(s.why?.w?.from);
     const to = new Set(s.sel ? targets(s.sel).map(m => m.to) : []), king = s.g.inCheck() ? s.g.board().flat().find(c => c && c.type === 'k' && c.color === s.g.turn())?.square : null;
-    cells.forEach((c, i) => { const q = sqAt(i % 8, i >> 3), p = s.g.get(q); c.className = 'sq ' + ((i % 8 + (i >> 3)) % 2 ? 'dk' : 'lt') + (s.last.includes(q) ? ' last' : '') + (q === s.sel ? ' sel' : '') + (to.has(q) ? p ? ' take' : ' to' : '') + (q === king ? ' check' : '') + (q === s.hint ? ' hint' : '') + (q === s.bad ? ' wrong' : ''); c.dataset.r = i % 8 === 0 ? q[1] : ''; c.dataset.f = i > 55 ? q[0] : ''; c.setAttribute('aria-label', `${q}${p ? `, ${NAMES[p.type]} ${p.color === 'w' ? 'blanc' : 'noir'}` : ''}`); });
+    cells.forEach((c, i) => { const q = sqAt(i % 8, i >> 3), p = s.g.get(q); c.className = 'sq ' + ((i % 8 + (i >> 3)) % 2 ? 'dk' : 'lt') + (s.last.includes(q) ? ' last' : '') + (q === s.sel ? s.why?.w ? ' stuck' : ' sel' : '') + (threat.has(q) ? ' threat' : '') + (to.has(q) ? p ? ' take' : ' to' : '') + (q === king ? ' check' : '') + (q === s.hint ? ' hint' : '') + (q === s.bad ? ' wrong' : ''); c.dataset.r = i % 8 === 0 ? q[1] : ''; c.dataset.f = i > 55 ? q[0] : ''; c.setAttribute('aria-label', `${q}${p ? `, ${NAMES[p.type]} ${p.color === 'w' ? 'blanc' : 'noir'}` : ''}`); });
   }
   async function go(from, to) {
     const m = targets(from).filter(x => x.to === to); s.sel = null; if (!m.length) { paint(); return; } let p = '';
@@ -48,9 +56,10 @@ const promote = c => new Promise(done => { let v = ''; const d = sheet('Promotio
 
 // ---- Résolution, commune au problème du jour et au jeu libre ----
 async function play(host, ctx, kind) {
-  const fs = fullscreen(ctx), time = h('span.time', '00:00'), title = h('b', kind.title), say = h('div.say', { role: 'status' }), foot = h('div.cbtns'), b = chessboard(m => tryMove(m)); let p, step = 0, clean = true, t0 = 0, ended = false, dead = false, first = true;
+  const fs = fullscreen(ctx), time = h('span.time', '00:00'), title = h('b', kind.title), say = h('div.say', { role: 'status' }), foot = h('div.cbtns'), b = chessboard(m => tryMove(m), w => { if (!ended && p && !b.s.lock) w ? tell(w.title, w.text) : intro(); }); let p, step = 0, clean = true, t0 = 0, ended = false, dead = false, first = true;
   const turn = () => b.s.side === 'w' ? 'Blancs' : 'Noirs';
   const tell = (a, c, cls = '') => { say.className = 'say ' + cls; say.replaceChildren(h('b', a), h('span', c)); };
+  const intro = () => tell(`Tu joues les ${turn()}`, step > 1 ? 'À toi de continuer.' : 'L’adversaire vient de jouer. Trouve le meilleur coup.');
   const slide = u => { const m = b.s.g.move(u); b.s.last = [m.from, m.to]; b.s.hint = b.s.bad = b.s.sel = null; b.draw(); };
   const quit = () => ctx.go('echecs');
   host.append(h('main.game.chessgame', h('header.gamebar', ibtn('back', 'Retour aux échecs', quit), h('div.gt', title), time, ...fs.button), h('div.stage', h('div.boardbox', b.el)), h('div.side', say, foot)));

@@ -3,6 +3,7 @@ import { fullscreen } from '../play.js';
 import { gainCard, gameLevel } from './progress.js';
 import { recent } from './history.js';
 import { clockArt } from '../scene.js';
+import { roundList, roundsRecap } from './rivals.js';
 import { plain } from '../shared/word.js';
 
 const SELF = { name: 'Mot le plus long', titles: ['Murmure', 'Parole', 'Phrase', 'Discours', 'Plaidoyer', 'Éloquence'] }, up = s => s.toLocaleUpperCase('fr');
@@ -12,8 +13,8 @@ const tiles = s => h('div.minis', [...s].map(c => h('i', c.toUpperCase())));
 function bench(onWord) {
   let letters = '', order = [], used = [], busy = false; const say = h('p.help', { role: 'status' }), slots = h('div.lword', { 'aria-live': 'polite' }), rack = h('div.lrack'), typed = () => used.map(i => letters[i]).join('');
   function board() {
-    const w = typed(); slots.replaceChildren(...Array.from({ length: 9 }, (_, i) => h('button.lt', { class: i < used.length ? 'on' : '', disabled: i >= used.length, 'aria-label': i < used.length ? `Retirer ${w[i]}` : null, onclick: () => { used.splice(i, 1); board(); } }, i < used.length ? w[i].toUpperCase() : '')));
-    rack.replaceChildren(...order.map(i => h('button.lt.on', { disabled: used.includes(i), onclick: () => { used.push(i); say.textContent = ''; board(); } }, letters[i].toUpperCase())));
+    const w = typed(); slots.replaceChildren(...Array.from({ length: 9 }, (_, i) => h('button.ltr', { class: i < used.length ? 'on' : '', disabled: i >= used.length, 'aria-label': i < used.length ? `Retirer ${w[i]}` : null, onclick: () => { used.splice(i, 1); board(); } }, i < used.length ? w[i].toUpperCase() : '')));
+    rack.replaceChildren(...order.map(i => h('button.ltr.on', { disabled: used.includes(i), onclick: () => { used.push(i); say.textContent = ''; board(); } }, letters[i].toUpperCase())));
   }
   const ctl = h('div.lctl', h('button.btn', { onclick: () => { used = []; board(); }, 'aria-label': 'Tout effacer' }, icon('erase'), 'Effacer'), h('button.btn', { onclick: () => { order.sort(() => Math.random() - .5); board(); } }, icon('shuffle'), 'Mélanger'), h('button.btn.main', { onclick: () => submit() }, icon('check'), 'Valider'));
   async function submit() {
@@ -58,15 +59,16 @@ async function play(host, ctx, src) {
 }
 // ---- Dans l'Arène ----
 const arena = {
-  say: 'Cinq tirages identiques, 45 secondes chacun', recapName: 'Revoir les tirages', recap: m => table(m.results),
+  say: 'Cinq tirages identiques, 45 secondes chacun', recapName: 'Tirage par tirage', recap: (m, v) => v.rounds ? roundsRecap(v, 'Tirage', r => tiles(r.letters), best) : table(m.results),
   open({ send, now }) {
-    let m, shown = ''; const bar = h('i'), secs = h('b.secs'), stage = h('div.lstage'), side = h('div.side'), found = h('div.lfound'), b = bench(word => send({ word, round: m.round }));
+    let m, shown = ''; const others = h('div'), bar = h('i'), secs = h('b.secs'), stage = h('div.lstage'), side = h('div.side'), found = h('div.lfound'), b = bench(word => send({ word, round: m.round }));
     function tick() { if (!m?.until) return; const left = m.until - now(), s = Math.max(0, Math.ceil(left / 1000)); secs.textContent = s; secs.classList.toggle('low', m.phase === 'play' && s <= 10); if (m.phase === 'play') bar.style.width = Math.max(0, Math.min(100, left / m.span * 100)) + '%'; }
     return { cls: 'longgame', nodes: [stage, side], side, ownTime: true, tick, due: () => m?.until && now() > m.until + 250, key: b.key, stop: b.close,
-      update(n) {
+      update(n, v) {
         m = n; const key = n.phase + n.round;
         if (n.phase === 'play') { if (key !== shown) { b.deal(n.letters); stage.replaceChildren(h('div.ltime', h('small', `${n.round + 1} / ${n.n}`), h('div.track', bar), secs), ...b.nodes); side.replaceChildren(found); } found.replaceChildren(...chosen(n.words)); }
-        else if (key !== shown && n.results.length) { b.close(); const r = n.results.at(-1); stage.replaceChildren(recap(r)); side.replaceChildren(n.round + 1 < n.n ? h('p.lnext', 'Tirage suivant dans ', secs) : ''); }
+        else if (key !== shown && n.results.length) { b.close(); const r = n.results.at(-1); others.replaceChildren(h('p.muted', 'Les réponses arrivent…')); stage.replaceChildren(h('div.lres', tiles(r.letters), best(r)), others); side.replaceChildren(n.round + 1 < n.n ? h('p.lnext', 'Tirage suivant dans ', secs) : ''); }
+        if (n.phase === 'recap' && v.turn) others.replaceChildren(roundList(v.turn, true));
         shown = key; tick();
       } };
   },

@@ -3,6 +3,7 @@ import { fullscreen } from '../play.js';
 import { gainCard, gameLevel } from './progress.js';
 import { recent } from './history.js';
 import { scaleArt } from '../scene.js';
+import { roundList, roundsRecap } from './rivals.js';
 import { calc, SIGNS, FULL } from '../shared/count.js';
 
 const SELF = { name: 'Le compte est bon', titles: ['Jeton', 'Boulier', 'Calcul', 'Équation', 'Formule', 'Théorème'] }, NAMES = { '+': 'plus', '-': 'moins', '*': 'fois', '/': 'divisé par' };
@@ -66,17 +67,18 @@ async function play(host, ctx, src) {
 }
 // ---- Dans l'Arène ----
 const arena = {
-  say: 'Cinq comptes identiques, une minute chacun', recapName: 'Revoir les comptes', recap: m => h('div.stack', table(m.results), details(m.results)),
+  say: 'Cinq comptes identiques, une minute chacun', recapName: 'Compte par compte', recap: (m, v) => v.rounds ? roundsRecap(v, 'Compte', r => h('div.stack', h('p.cwas', 'Il fallait ', h('b', r.target)), plates(r)), r => h('details.quiet', h('summary', 'Une solution', icon('down')), h('ol.csteps', r.best.map(line)))) : table(m.results),
   open({ send, now }) {
-    let m, shown = ''; const g = gauge(), stage = h('div.lstage'), side = h('div.side'), b = bench(steps => send({ steps, round: m.round }));
+    let m, shown = ''; const others = h('div'), g = gauge(), stage = h('div.lstage'), side = h('div.side'), b = bench(steps => send({ steps, round: m.round }));
     const tick = () => { if (m?.until) g.set(m.until - now(), m.span, m.phase === 'play'); };
     return { cls: 'longgame countgame', nodes: [stage, side], side, ownTime: true, tick, due: () => m?.until && now() > m.until + 250, key: b.key, stop: b.close,
-      update(n) {
+      update(n, v) {
         m = n; const key = n.phase + n.round;
         if (key !== shown) {
           if (n.phase === 'play') { b.deal(n); stage.replaceChildren(h('div.ltime', h('small', `${n.round + 1} / ${n.n}`), h('div.track', g.bar), g.secs), ...b.nodes); side.replaceChildren(...b.side); }
-          else if (n.results.length) { b.close(); stage.replaceChildren(recap(n.results.at(-1))); side.replaceChildren(n.round + 1 < n.n ? h('p.lnext', 'Tirage suivant dans ', g.secs) : ''); }
+          else if (n.results.length) { b.close(); const r = n.results.at(-1); others.replaceChildren(h('p.muted', 'Les réponses arrivent…')); stage.replaceChildren(h('div.lres', h('p.cwas', 'Il fallait ', h('b', r.target)), r.points < FULL && h('div.csol', h('small', 'Une solution'), h('ol.csteps', r.best.map(line)))), others); side.replaceChildren(n.round + 1 < n.n ? h('p.lnext', 'Tirage suivant dans ', g.secs) : ''); }
         }
+        if (n.phase === 'recap' && v.turn) others.replaceChildren(roundList(v.turn, true));
         shown = key; tick();
       } };
   },

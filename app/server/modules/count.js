@@ -9,7 +9,7 @@ import { calc, scoreOf, FULL } from '../../public/shared/count.js';
 
 exec(`CREATE TABLE IF NOT EXISTS count_games(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users ON DELETE CASCADE, kind TEXT NOT NULL, day TEXT NOT NULL, draws TEXT NOT NULL, tries TEXT NOT NULL, round INTEGER NOT NULL DEFAULT 0, until INTEGER, ended INTEGER, points INTEGER);
 CREATE INDEX IF NOT EXISTS count_user ON count_games(user_id,kind,day);`);
-const ROUNDS = 5, SOLO = 9e4, GROUP = 6e4, PAUSE = 10e3, LATE = 900;
+const ROUNDS = 5, SOLO = 9e4, GROUP = 6e4, PAUSE = 13e3, LATE = 900;
 // Tirages préparés à l'avance, tous réalisables : « plaques|nombre|solution ».
 const DRAWS = readFileSync(new URL('../data/comptes.txt', import.meta.url), 'utf8').trim().split('\n'), parse = i => { const [p, t, s] = DRAWS[i % DRAWS.length].split('|'); return { tiles: p.split(' ').map(Number), target: +t, best: s.split(' ') }; };
 const draw = n => { const s = new Set(); while (s.size < n) s.add(randomInt(DRAWS.length)); return [...s]; }, daily = day => Math.round(Date.parse(day + 'T00:00:00Z') / 864e5) * 1237 % DRAWS.length;
@@ -55,8 +55,9 @@ const arena = {
   },
   look(d, p, { start, now, over }) {
     const round = over ? ROUNDS - 1 : Math.min(ROUNDS - 1, Math.floor((now - start) / STEP)), t = start + round * STEP, play = !over && now < t + GROUP, { tiles, target } = parse(d.draws[round]);
-    return { phase: play ? 'play' : 'recap', round, n: ROUNDS, tiles, target, until: over ? null : play ? t + GROUP : t + STEP, span: GROUP, mine: p.data.t[round]?.v ?? null, results: d.draws.slice(0, closed(start, now, over)).map((x, i) => resultOf(x, p.data.t[i])) };
+    return { phase: play ? 'play' : 'recap', sealed: !play && !over && now > t + GROUP + LATE, round, n: ROUNDS, tiles, target, until: over ? null : play ? t + GROUP : t + STEP, span: GROUP, mine: p.data.t[round]?.v ?? null, results: d.draws.slice(0, closed(start, now, over)).map((x, i) => resultOf(x, p.data.t[i])) };
   },
+  turn: (d, p, i) => { const t = p.data.t[i], { target } = parse(d.draws[i]), gap = t && Math.abs(t.v - target); return { text: t ? String(t.v) : null, note: t ? gap ? `à ${gap} du compte` : `compte exact en ${Math.round(t.ms / 1000)} s` : 'aucun calcul', points: pointsOf(t, parse(d.draws[i])) }; },
   rate(d, p, { start, now, over }) { const k = closed(start, now, over), t = p.data.t.slice(0, k), n = sum(t, d.draws.slice(0, k)); return { sort: [n, -spent(t)], value: `${n} pts`, note: over ? `${hits(d.draws.map((x, i) => resultOf(x, p.data.t[i])))} sur ${ROUNDS} exacts` : null }; },
   reward: (d, p) => lines('Cinq comptes', XP.arena, sum(p.data.t, d.draws), ROUNDS * FULL),
 };

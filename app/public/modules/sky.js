@@ -18,7 +18,7 @@ const same = (a, b) => new Date(a).toDateString() === new Date(b).toDateString()
 
 const slug = id => id.toLowerCase().replaceAll(' ', '-');
 // Images : photo libre de droits, et simulation de la vue dans l'oculaire. La Lune porte l'ombre du jour.
-const pic = (o, kind, g, cls = '') => h('span.pic', { class: `${kind} ${cls}` }, h('img', { src: `/sky/${kind}/${kind === 'vues' ? o.v : o.img}.webp`, alt: '', loading: 'lazy', decoding: 'async' }), o.t === 'lune' && shade(g.lit, g.waxing));
+const pic = (o, kind, g, cls = '') => h('span.skypic', { class: `${kind} ${cls}` }, h('img', { src: `/sky/${kind}/${kind === 'vues' ? o.v : o.img}.webp`, alt: '', loading: 'lazy', decoding: 'async' }), o.t === 'lune' && shade(g.lit, g.waxing));
 const shade = (lit, waxing) => { const k = Math.abs(1 - 2 * lit) * 47.5, out = waxing ? 0 : 1, back = lit < .5 ? out : 1 - out; return svg(`<svg class="shade" viewBox="0 0 100 100" aria-hidden="true"><path d="M50 2.500A47.500 47.500 0 0 ${out} 50 97.500A${k.toFixed(1)} 47.500 0 0 ${back} 50 2.500"/></svg>`); };
 function peek(o, g) {
   const figs = [o.img && [pic(o, 'photos', g), o.drawn ? 'Image de synthèse' : 'En photo'], o.v && [pic(o, 'vues', g), `À l’oculaire, ${EYE[o.eye][1]} fois`]].filter(Boolean); if (!figs.length) return null;
@@ -44,7 +44,7 @@ function gauge(alt, big) {
   const a = Math.max(0, Math.min(90, alt)) * Math.PI / 180, x = 6 + 50 * Math.cos(a), y = 58 - 50 * Math.sin(a), n = v => v.toFixed(1);
   return svg(`<svg class="elev ${alt >= 45 ? 'hi' : alt >= 30 ? 'md' : 'lo'}${big ? ' big' : ''}" viewBox="0 0 64 64" role="img" aria-label="Élévation ${Math.round(alt)} degrés"><path class="sec" d="M6 58H56A50 50 0 0 0 6 8Z"/>${alt > 0 ? `<path class="fil" d="M6 58H56A50 50 0 0 0 ${n(x)} ${n(y)}Z"/><path class="ray" d="M6 58L${n(x)} ${n(y)}"/><circle cx="${n(x)}" cy="${n(y)}" r="4.500"/>` : ''}<path class="hor" d="M2 58H62"/></svg>`);
 }
-const moonIcon = (lit, waxing, cls = '') => { const k = (1 - 2 * lit) * 20, s = waxing ? 1 : 0; return svg(`<svg class="moon ${cls}" viewBox="0 0 48 48" aria-hidden="true"><circle class="md" cx="24" cy="24" r="20"/><path class="ml" d="M24 4A20 20 0 0 ${s} 24 44A${Math.abs(k).toFixed(1)} 20 0 0 ${(k > 0) === (s === 1) ? 0 : 1} 24 4"/></svg>`); };
+const moonIcon = (lit, waxing, cls = '') => { const k = (1 - 2 * lit) * 20, s = waxing ? 1 : 0; return svg(`<svg class="lune ${cls}" viewBox="0 0 48 48" aria-hidden="true"><circle class="md" cx="24" cy="24" r="20"/><path class="ml" d="M24 4A20 20 0 0 ${s} 24 44A${Math.abs(k).toFixed(1)} 20 0 0 ${(k > 0) === (s === 1) ? 0 : 1} 24 4"/></svg>`); };
 const phase = a => a < 12 || a > 348 ? 'Nouvelle lune' : a < 78 ? 'Croissant du soir' : a < 102 ? 'Premier quartier' : a < 168 ? 'Lune gibbeuse' : a < 192 ? 'Pleine lune' : a < 258 ? 'Lune gibbeuse' : a < 282 ? 'Dernier quartier' : 'Croissant du matin';
 function moonText(g) { const up = g.moon.find(m => m[1]), down = g.moon.find(m => !m[1]), pc = Math.round(g.lit * 100) + ' %'; return g.lit < .03 ? 'Nouvelle lune : le ciel reste noir toute la nuit.' : g.moonUp ? down ? `Lune éclairée à ${pc}, couchée à ${hm(down[0])}.` : `Lune éclairée à ${pc}, présente toute la nuit.` : up ? `Lune éclairée à ${pc}, levée à ${hm(up[0])}.` : 'Pas de Lune cette nuit.'; }
 
@@ -96,7 +96,7 @@ async function page(host, args, ctx) {
     const jump = (v, l) => h('button.chip', { onclick: () => { t = Math.max(g.set, Math.min(g.rise, v)); slide.value = Math.round((t - g.set) / 6e5); draw(); } }, l);
     const kinds = h('select', { 'aria-label': 'Genre d’objet', onchange: e => { pref.kind = e.target.value; keep(); draw(); } }, [['', 'Tous les objets'], ...Object.entries(KIND).map(([k, v]) => [k, v[1]])].map(([v, l]) => h('option', { value: v, selected: v === pref.kind }, l)));
     const mins = h('div.chips.wrap', { role: 'group', 'aria-label': 'Élévation minimale' }, [[0, 'Tout'], [30, '30° +'], [45, '45° +'], [60, '60° +']].map(([v, l]) => h('button.chip', { 'aria-pressed': String(v === pref.min), onclick: e => { pref.min = v; keep(); [...mins.children].forEach(b => b.setAttribute('aria-pressed', String(b === e.currentTarget))); draw(); } }, l)));
-    const open = o => detail(o, t, g, p), row = r => h('button.item.skyitem', { onclick: () => open(r.o) }, r.o.img || r.o.v ? pic(r.o, r.o.img ? 'photos' : 'vues', g, 'mini') : h('span.pic.mini.none', icon('star')), h('span.grow', h('b', r.o.title), h('small', `${r.o.sub === r.o.title ? phase(g.age) : r.o.sub}, ${wind(r.az)}`), h('span.fits', badge(r.f), r.o.e ? h('span.fit.eye', 'Œil nu') : '')), h('span.el', gauge(r.alt), h('b', deg(r.alt))));
+    const open = o => detail(o, t, g, p), row = r => h('button.item.skyitem', { onclick: () => open(r.o) }, r.o.img || r.o.v ? pic(r.o, r.o.img ? 'photos' : 'vues', g, 'mini') : h('span.skypic.mini.none', icon('star')), h('span.grow', h('b', r.o.title), h('small', `${r.o.sub === r.o.title ? phase(g.age) : r.o.sub}, ${wind(r.az)}`), h('span.fits', badge(r.f), r.o.e ? h('span.fit.eye', 'Œil nu') : '')), h('span.el', gauge(r.alt), h('b', deg(r.alt))));
     // Les planètes ont chacune leur moment : un geste pour y aller.
     const turns = ['venus', 'mars', 'jupiter', 'saturne'].map(k => ({ k, ...highest(k, g, p) })).filter(r => r.alt > 20).sort((a, b) => a.t - b.t);
     function draw() {

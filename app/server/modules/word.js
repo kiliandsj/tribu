@@ -56,6 +56,7 @@ const arena = {
   },
   look: (d, p, { over }) => ({ len: d.word.length, rows: p.data.w.map(w => ({ w, m: marks(w, d.word) })), hints: {}, done: p.done || over ? { solved: p.data.ok } : null, word: p.done || over ? NICE.get(d.word) || d.word : null }),
   rate(d, p, { start }) { const n = p.data.w.length; return p.data.ok ? { sort: [1, -n, -p.done], value: `${n} essai${n > 1 ? 's' : ''}`, note: mmss(p.done - start) } : { sort: [0, greens(d, p)], value: p.done ? 'Pas trouvé' : `essai ${Math.min(TRIES, n + 1)}`, note: p.done ? null : `${greens(d, p)} bien placée${greens(d, p) > 1 ? 's' : ''}` }; },
+  cells: (d, p) => p.data.w.map(w => ({ w, m: marks(w, d.word) })),
   reward: (d, p) => p.data.ok ? [[`Mot de ${d.word.length} lettres`, XP[d.word.length]]] : p.done ? [['Mot non trouvé', XP[d.word.length] * LOST]] : [],
 };
 const W = defineModule({ id: 'word', name: 'Mot caché', game: true, badges, rules, history, arena, home: u => { const f = game(u.id, 'libre'), d = game(u.id, today()); return { daily: done(d), started: !!d, len: dailyWord(today()).length, free: !!f && !f.ended && !!f.guesses, days: days(u.id) }; } });
