@@ -11,7 +11,7 @@ exec(`CREATE TABLE IF NOT EXISTS geo_run(user_id INTEGER PRIMARY KEY REFERENCES 
 CREATE TABLE IF NOT EXISTS geo_games(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users ON DELETE CASCADE, quiz TEXT NOT NULL, mode TEXT NOT NULL, points INTEGER NOT NULL, errors INTEGER NOT NULL, seconds INTEGER NOT NULL, day TEXT NOT NULL, at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS geo_user ON geo_games(user_id,quiz,mode);`);
 addColumn('geo_games', "missed TEXT NOT NULL DEFAULT ''");
-const MAPS = Object.fromEntries(['france', 'bzh', 'cda', 'iev', 'pdl', 'monde', 'drapeaux'].map(f => [f, withCapitals(JSON.parse(readFileSync(new URL(`../../public/maps/${f}.json`, import.meta.url), 'utf8')))])), mapOf = q => MAPS[q.map || 'france'], itemsOf = q => mapOf(q)[q.layer], POOLS = Object.fromEntries(QUIZZES.map(q => [q.id, poolOf(mapOf(q), q)]));
+const MAPS = Object.fromEntries(['france', 'bzh', 'cda', 'iev', 'pdl', 'alpes', 'pyrenees', 'mcentral', 'monde', 'drapeaux'].map(f => [f, withCapitals(JSON.parse(readFileSync(new URL(`../../public/maps/${f}.json`, import.meta.url), 'utf8')))])), mapOf = q => MAPS[q.map || 'france'], itemsOf = q => mapOf(q)[q.layer], POOLS = Object.fromEntries(QUIZZES.map(q => [q.id, poolOf(mapOf(q), q)]));
 for (const q of QUIZZES) if (POOLS[q.id].length < q.count) throw new Error('Carte incomplète : ' + q.id);
 const keyOf = q => `${q.map || 'france'}:${q.layer}:`; // repère d'un lieu, le même quel que soit le questionnaire
 // Première mise en route : quelques erreurs des dernières parties, retrouvées d'après leur nom.
@@ -36,6 +36,8 @@ const badges = [
   { id: 'gcap', name: 'Globe-trotteur', desc: 'Vingt capitales du monde sans erreur, en Classique ou Sans choix', icon: 'check', xp: 25, goal: 1, n: u => played(u, `quiz='cm20' AND mode<>'facile' AND errors=0`) },
   { id: 'gcm', name: 'Ambassadeur', desc: 'Terminer les 195 capitales du monde', icon: 'crown', xp: 75, goal: 1, n: u => played(u, `quiz='cm'`) },
   { id: 'geau', name: 'Les pieds dans l’eau', desc: 'Trouver les douze cours d’eau des Côtes-d’Armor sans erreur', icon: 'check', xp: 25, goal: 1, n: u => played(u, `quiz='cdar12' AND errors=0`) },
+  { id: 'gche', name: 'Chef-lieu', desc: 'Vingt préfectures sans erreur, en Classique ou plus difficile', icon: 'check', xp: 25, goal: 1, n: u => played(u, `quiz IN ('pre20','prq20') AND mode<>'facile' AND errors=0`) },
+  { id: 'gmas', name: 'Premier de cordée', desc: 'Les vingt-deux massifs des Alpes sans erreur', icon: 'star', xp: 50, goal: 1, n: u => played(u, `quiz='alpesm22' AND errors=0`) },
   { id: 'gsf', name: 'Boussole interne', desc: 'Vingt départements sans frontières, sans erreur', icon: 'target', xp: 100, goal: 1, n: u => played(u, `quiz='dep20' AND mode='expert' AND errors=0`) },
 ];
 const AGAIN = 2; // au-delà, la même carte rapporte moitié moins ce jour-là

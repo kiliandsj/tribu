@@ -64,6 +64,10 @@ test('arbre : la fratrie suit les parents, sans fiche inventée', async () => {
   const x = await add('X'), y = await add('Y', 'sibling', x), z = await add('Z', 'sibling', x); await A.ok('POST', '/tree/unlink', { type: 'sibling', a: x, b: y }); t = await tree(); assert.deepEqual(t.siblings.filter(s => [x, y, z].includes(s.a)), [{ a: x, b: z }]);
   await A.ok('DELETE', `/admin/groups/${gid}`);
 });
+test('géographie : préfectures et massifs', async () => {
+  for (const [quiz, n] of [['pre20', 20], ['prq', 101], ['alpesm12', 12], ['mondem30', 30], ['mcentralm16', 16]]) { const r = await A.ok('POST', '/geo/start', { quiz, mode: 'normal' }); assert.equal(new Set(r.ids).size, n); }
+  await A.no(400, 'POST', '/geo/start', { quiz: 'alpesm22', mode: 'expert' }); await A.ok('POST', '/geo/start', { quiz: 'prq20', mode: 'expert' });
+});
 // Une personne n'est « présente » dans l'Arène que si son application est ouverte (flux d'évènements).
 const open = async c => { const ac = new AbortController(), r = await fetch(c.base + '/api/events', { headers: { Cookie: c.c }, signal: ac.signal }); (async () => { try { for await (const _ of r.body); } catch { /* fermé */ } })(); return () => ac.abort(); };
 const wait = ms => new Promise(r => setTimeout(r, ms));

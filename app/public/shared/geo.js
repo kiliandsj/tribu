@@ -1,5 +1,5 @@
 // Géographie : cartes et drapeaux proposés, niveaux et points, communs au serveur et à l'interface.
-export const THEMES = [['reg', 'Régions'], ['dep', 'Départements'], ['riv', 'Fleuves et lacs'], ['city', 'Villes'], ['flag', 'Drapeaux'], ['cap', 'Capitales']];
+export const THEMES = [['reg', 'Régions'], ['dep', 'Départements'], ['pre', 'Préfectures'], ['riv', 'Fleuves et lacs'], ['mas', 'Montagnes'], ['city', 'Villes'], ['flag', 'Drapeaux'], ['cap', 'Capitales']];
 // name : nom complet ; short : choix à l'intérieur du thème ; map : fichier de données ; zone : sous-thème ; near, fold, far : échelle des distances en km.
 const towns = (id, zone, place, scale, more) => [
   { id: id + '20', name: `20 villes ${place}`, short: 'Les 20 principales', zone, map: id, layer: 'city', count: 20, xp: 25, big: true, ...scale, ...more },
@@ -12,11 +12,22 @@ const flag = (id, name, zone, short, count, xp, more) => ({ id, name, zone, shor
 // Par continent : vingt au hasard, ou tous. L'Océanie n'a que quatorze pays. Sans Israël ni la Palestine pour les capitales, leur statut étant disputé.
 const LANDS = [['eu', 'e', 'Europe', 'd’Europe', 46, 46], ['af', 'a', 'Afrique', 'd’Afrique', 54, 54], ['as', 's', 'Asie', 'd’Asie', 48, 46], ['am', 'n', 'Amérique', 'd’Amérique', 35, 35], ['oc', 'o', 'Océanie', 'd’Océanie', 14, 14]];
 const lands = (k, what, layer, all) => LANDS.flatMap(([area, c, zone, of, f, n]) => { const t = layer === 'flag' ? f : n, more = { area, layer, theme: layer }; return [...(t > 20 ? [flag(k + c + '20', `20 ${what} ${of}`, zone, 'Vingt au hasard', 20, 20, more)] : []), flag(k + c, `${all} ${what} ${of}`, zone, `Les ${t}`, t, Math.round(t * .9), more)]; });
+// Massifs : ils se touchent sur la carte, comme les régions.
+const peaks = (map, zone, name, count, short, xp, more) => ({ id: map + 'm' + count, name, short, zone, map, layer: 'mas', count, xp, plain: true, ...more });
 const world = { theme: 'cap', layer: 'cap' };
 export const QUIZZES = [
   { id: 'reg', name: 'Les régions', layer: 'reg', count: 18, xp: 20 },
   { id: 'dep20', name: '20 départements', short: 'Vingt au hasard', layer: 'dep', count: 20, xp: 25 },
   { id: 'dep', name: 'Tous les départements', short: 'Les 101', layer: 'dep', count: 101, xp: 100 },
+  { id: 'pre20', name: '20 préfectures sur la carte', short: 'Vingt au hasard', layer: 'pre', zone: 'Sur la carte', count: 20, xp: 25 },
+  { id: 'pre', name: 'Les préfectures sur la carte', short: 'Les 101', layer: 'pre', zone: 'Sur la carte', count: 101, xp: 100 },
+  { id: 'prq20', name: '20 préfectures à nommer', short: 'Vingt au hasard', layer: 'pre', zone: 'À nommer', count: 20, xp: 20, pick: true },
+  { id: 'prq', name: 'Les préfectures à nommer', short: 'Les 101', layer: 'pre', zone: 'À nommer', count: 101, xp: 90, pick: true },
+  peaks('france', 'France', 'Les grands massifs', 9, 'Les 9 grands massifs', 12),
+  peaks('alpes', 'Alpes', '12 massifs des Alpes', 12, 'Les 12 principaux', 15, { big: true }), peaks('alpes', 'Alpes', '22 massifs des Alpes', 22, 'Les 22', 28),
+  peaks('pyrenees', 'Pyrénées', '10 massifs des Pyrénées', 10, 'Les 10 massifs', 14),
+  peaks('mcentral', 'Massif central', '10 reliefs du Massif central', 10, 'Les 10 principaux', 14, { big: true }), peaks('mcentral', 'Massif central', '16 reliefs du Massif central', 16, 'Les 16', 20),
+  peaks('monde', 'Monde', '12 chaînes du monde', 12, 'Douze très grandes', 15, { big: true }), peaks('monde', 'Monde', '30 chaînes du monde', 30, 'Trente', 40),
   { id: 'riv', name: 'Les fleuves', short: 'Les 12 fleuves', layer: 'riv', zone: 'France', count: 12, xp: 15, big: true },
   { id: 'riv31', name: 'Fleuves et rivières', short: 'Avec les rivières', layer: 'riv', zone: 'France', count: 31, xp: 40 },
   { id: 'lac', name: '20 lacs de France', short: 'Les 20 lacs', layer: 'lac', theme: 'riv', zone: 'France', count: 20, xp: 25 },
@@ -39,9 +50,10 @@ export const QUIZZES = [
   flag('cm', 'Toutes les capitales du monde', 'Monde', 'Les 195', 195, 160, world),
   ...lands('c', 'capitales', 'cap', 'Toutes les'),
 ];
-export const quizOf = id => QUIZZES.find(q => q.id === id), themeOf = q => q.theme || q.layer, isFlag = q => q.map === 'drapeaux';
+export const quizOf = id => QUIZZES.find(q => q.id === id), themeOf = q => q.theme || q.layer, isFlag = q => q.map === 'drapeaux' || !!q.pick; // isFlag : on choisit ou on écrit un nom, sans toucher la carte
 // Les capitales se déduisent des pays : n = capitale, p = pays.
-export const withCapitals = d => { if (d.flag && !d.cap) d.cap = Object.fromEntries(Object.entries(d.flag).filter(([, x]) => x.k).map(([id, x]) => [id, { n: x.k, p: x.n, c: x.c, b: x.b }])); return d; };
+// Les préfectures, des départements : n = préfecture, p = département, c = région, k = couleur.
+export const withCapitals = d => { if (d.dep && !d.pre) d.pre = Object.fromEntries(Object.entries(d.dep).map(([id, x]) => [id, { n: x.k, p: x.n, c: x.r, k: x.c, d: x.d }])); if (d.flag && !d.cap) d.cap = Object.fromEntries(Object.entries(d.flag).filter(([, x]) => x.k).map(([id, x]) => [id, { n: x.k, p: x.n, c: x.c, b: x.b }])); return d; };
 // Ce qui peut être demandé dans une partie : tout le thème, ou seulement les principaux.
 export const poolOf = (data, q) => Object.keys(data[q.layer]).filter(id => { const x = data[q.layer][id]; return (!q.big || x.b) && (!q.area || x.c === q.area); });
 export const MODES = [
