@@ -48,10 +48,11 @@ run(`UPDATE battles SET state=CASE state WHEN 'active' THEN 'ended' ELSE 'declin
 // ---- Arène : même grille pour tous, une erreur bloque dix secondes, classement à l'arrivée ----
 const part = (d, g) => { const base = filled(d.puzzle); return (filled(g) - base) / (81 - base); };
 const arena = {
-  choices: LEVELS.map(l => [l.id, l.name]), first: 'facile', minutes: 60, setup: level => { const g = take(level); return { level, puzzle: g.puzzle, solution: g.solution }; }, seat: d => ({ g: d.puzzle, e: 0, t: 0 }),
+  choices: LEVELS.map(l => [l.id, l.name]), first: 'facile', end: (d, start) => start + (d.o?.time || 60) * 6e4,
+  options: () => [{ id: 'wait', name: 'Après une erreur', first: 10, values: [[0, 'Rien', 'sans attente'], [5, '5 secondes', '5 s d’attente par erreur'], [10, '10 secondes', '10 s d’attente par erreur'], [30, '30 secondes', '30 s d’attente par erreur']] }, { id: 'time', name: 'Durée maximale', first: 60, values: [[10, '10 minutes'], [20, '20 minutes'], [30, '30 minutes'], [60, 'Une heure']] }], setup: level => { const g = take(level); return { level, puzzle: g.puzzle, solution: g.solution }; }, seat: d => ({ g: d.puzzle, e: 0, t: 0 }),
   play(d, p, { body, now }) {
     const me = p.data, cell = Number(body.cell), v = String(body.value); need(Number.isInteger(cell) && cell >= 0 && cell < 81 && /^[1-9]$/.test(v), 400, 'Coup invalide.'); if (now < me.t || me.g[cell] !== '0') return { idle: true };
-    if (d.solution[cell] !== v) { me.e++; me.t = now + PENALTY; return { wrong: true }; } me.g = me.g.slice(0, cell) + v + me.g.slice(cell + 1); if (me.g === d.solution) p.done = now; return { ok: true };
+    if (d.solution[cell] !== v) { me.e++; me.t = now + (d.o ? d.o.wait * 1e3 : PENALTY); return { wrong: true }; } me.g = me.g.slice(0, cell) + v + me.g.slice(cell + 1); if (me.g === d.solution) p.done = now; return { ok: true };
   },
   look: (d, p) => ({ puzzle: d.puzzle, grid: p.data.g, errors: p.data.e, blockedUntil: p.data.t }),
   rate: (d, p, { start }) => p.done ? { sort: [1, -p.done], value: spent((p.done - start) / 1000), note: some(p.data.e, 'erreur') } : { sort: [0, part(d, p.data.g), -p.data.e], value: Math.round(part(d, p.data.g) * 100) + ' %', note: some(p.data.e, 'erreur') },

@@ -59,7 +59,7 @@ async function play(host, ctx, src) {
 }
 // ---- Dans l'Arène ----
 const arena = {
-  say: 'Cinq tirages identiques, 45 secondes chacun', recapName: 'Tirage par tirage', recap: (m, v) => v.rounds ? roundsRecap(v, 'Tirage', r => tiles(r.letters), best) : table(m.results),
+  say: 'Mêmes lettres pour tous, au même instant', recapName: 'Tirage par tirage', recap: (m, v) => v.rounds ? roundsRecap(v, 'Tirage', r => tiles(r.letters), best) : table(m.results),
   open({ send, now }) {
     let m, shown = ''; const others = h('div'), bar = h('i'), secs = h('b.secs'), stage = h('div.lstage'), side = h('div.side'), found = h('div.lfound'), b = bench(word => send({ word, round: m.round }));
     function tick() { if (!m?.until) return; const left = m.until - now(), s = Math.max(0, Math.ceil(left / 1000)); secs.textContent = s; secs.classList.toggle('low', m.phase === 'play' && s <= 10); if (m.phase === 'play') bar.style.width = Math.max(0, Math.min(100, left / m.span * 100)) + '%'; }

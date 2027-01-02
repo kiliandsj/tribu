@@ -38,6 +38,16 @@ async function lounge(host, ctx, games) {
   function chooseGame() {
     const r = d.room, s = sheet('À quoi joue-t-on ?', h('div.pickgame', r.games.filter(g => of(g.id)).map(g => { const x = of(g.id), no = g.without.length; return h('button', { 'aria-pressed': String(g.id === r.game), disabled: !!no, css: { '--c': `var(--${x.color})` }, onclick: act(async () => { await post('choose', { game: g.id, choice: g.id === r.game ? r.choice : g.first }); await load(); s.close(); }) }, icon(x.icon), h('span', h('b', x.name), h('small', no ? `Pas d’accès : ${names(g.without)}` : x.arena.say))); }))); s.classList.add('arenasheet');
   }
+  // Les réglages de la partie : d'abord quoi, puis comment. Chaque choix est enregistré aussitôt.
+  function tune() {
+    const box = h('div'), dlg = sheet('Régler la partie', box, h('button.btn.main.wide', { onclick: () => dlg.close() }, 'C’est bon')); dlg.classList.add('arenasheet');
+    const row = (name, l, now, pick) => l.length > 1 && h('div.setrow', h('b', name), h('div.chips.wrap', l.map(([v, t]) => h('button.chip', { 'aria-pressed': String(v === now), onclick: act(async () => { if (v !== now) { await pick(v); await load(); paint(); } }) }, t))));
+    const paint = () => {
+      const r = d.room, g = r?.games.find(g => g.id === r.game); if (!g) { dlg.close(); return; } const c = g.choices, cur = c.find(x => x[0] === r.choice) || c[0], set = (choice, set) => post('choose', { game: r.game, choice, set }), uniq = l => [...new Set(l)].map(x => [x, x]), first = f => c.find(f)[0], same = c.filter(x => x[2] === cur[2]), near = same.filter(x => x[3] === cur[3]);
+      box.replaceChildren(...[...(cur[2] ? [row('Thème', uniq(c.map(x => x[2])), cur[2], t => set(first(x => x[2] === t))), row('Où', uniq(same.map(x => x[3])), cur[3], z => set((c.find(x => x[2] === cur[2] && x[3] === z && x[4] === cur[4]) || c.find(x => x[2] === cur[2] && x[3] === z))[0])), row('Combien', near.map(x => [x[0], x[4]]), cur[0], v => set(v))] : [row(r.game === 'word' ? 'Longueur du mot' : 'Niveau', c, cur[0], v => set(v))]), ...r.settings.map(o => row(o.name, o.values, o.value, value => set(cur[0], { id: o.id, value })))].filter(Boolean));
+    };
+    paint();
+  }
   function room() {
     const r = d.room, g = r.games.find(g => g.id === r.game), x = of(r.game), here = r.seats.filter(s => s.state === 'in'), ready = here.filter(s => s.online || s.me).length, scored = r.played > 0, top = Math.max(...here.map(s => s.points));
     const seats = [...r.seats].sort((a, b) => scored ? b.points - a.points : 0);
@@ -45,7 +55,7 @@ async function lounge(host, ctx, games) {
       h('div.crew.ring', { class: seats.length > 8 ? 'many' : '' }, seats.map(s => h('div', { class: s.state === 'invited' ? 'soon' : '' }, face(s.name, { online: s.state === 'in' && (s.online || s.me), cls: scored && s.points === top && s.state === 'in' && top ? 'lead' : '' }), h('b', s.me ? 'Toi' : s.name), h('small', s.state === 'invited' ? 'Invité' : !s.online && !s.me ? 'Absent' : scored ? plural(s.points, 'point') : s.host ? 'Hôte' : 'Prêt')))),
       r.match ? h('section.stagecard', h('h2', 'Partie en cours'), r.match.playing ? h('button.btn.main.wide', { onclick: () => ctx.go('arene/partie/' + r.match.id) }, 'Rejoindre') : h('p', 'Tu joueras la prochaine.'))
         : h('section.stagecard', h('div.gamepick', icon(x?.icon || 'dice'), h('span.grow', h('b', x?.name || 'Jeu'), h('small', x?.arena.say || '')), r.mine && h('button.link', { onclick: chooseGame }, 'Changer')),
-          r.mine ? [g.choices.length > 5 ? h('select', { 'aria-label': 'Partie', onchange: e => { const c = e.target.value; act(async () => { await post('choose', { game: r.game, choice: c }); await load(); })(e); } }, g.choices.map(([c, l]) => h('option', { value: c, selected: c === r.choice }, l))) : g.choices.length > 1 && h('div.chips.wrap', g.choices.map(([c, l]) => h('button.chip', { 'aria-pressed': String(c === r.choice), onclick: act(async () => { await post('choose', { game: r.game, choice: c }); await load(); }) }, l))), h('button.btn.main.wide.launch', { disabled: ready < 2, onclick: act(async () => { await post('start'); }) }, ready < 2 ? 'En attente d’un adversaire' : `Lancer à ${ready}`)] : h('p.lead', g.choices.length > 1 ? `${g.choices.find(c => c[0] === r.choice)?.[1]}. ` : '', `${r.host} va lancer la partie.`)));
+          r.mine ? [h('div.setline', r.brief && h('p.brief', r.brief), h('button.btn.wide', { onclick: tune }, icon('gear'), 'Régler la partie')), h('button.btn.main.wide.launch', { disabled: ready < 2, onclick: act(async () => { await post('start'); }) }, ready < 2 ? 'En attente d’un adversaire' : `Lancer à ${ready}`)] : [r.brief && h('p.brief', r.brief), h('p.lead', `${r.host} va lancer la partie.`)]));
   }
   function draw() { if (dead) return; const key = JSON.stringify([d.room, d.invites, d.stats]); if (key === last) return; last = key; host.replaceChildren(d.room ? room() : entry()); }
   async function load() { d = await api('GET', '/arena'); draw(); }
@@ -65,7 +75,7 @@ async function match(host, id, ctx, games) {
   async function draw() {
     if (v.left && !over) { ctx.go('arene'); return; }
     const phase = v.state === 'play' && v.done ? 'done' : v.state;
-    if (phase === 'count' && shown !== phase) { shown = phase; world(true); host.replaceChildren(h('main.page.arenapage.count', h('p.lead', `${games.find(g => g.id === v.game)?.name || ''}, ${v.choice.toLowerCase()}`), go, v.names.length > 6 ? h('p.lead', `${v.names.length} joueurs`) : h('div.crew.ring', v.names.map(n => h('div', face(n), h('b', n === ctx.me.name ? 'Toi' : n)))))); }
+    if (phase === 'count' && shown !== phase) { shown = phase; world(true); host.replaceChildren(h('main.page.arenapage.count', h('p.lead', `${games.find(g => g.id === v.game)?.name || ''}, ${v.choice[0].toLowerCase() + v.choice.slice(1)}`), go, v.names.length > 6 ? h('p.lead', `${v.names.length} joueurs`) : h('div.crew.ring', v.names.map(n => h('div', face(n), h('b', n === ctx.me.name ? 'Toi' : n)))))); }
     if (v.state === 'play') {
       if (!ui) { const g = games.find(g => g.id === v.game); if (!g) { ctx.go('arene'); return; } shown = 'open'; ui = {}; world(false); fs = fullscreen(ctx); ui = await g.arena.open({ v, send: b => send('play', b), now, host: () => host }); if (dead) return; main.className = 'game inarena ' + (ui.cls || ''); main.replaceChildren(h('header.gamebar', ibtn('back', 'Quitter la partie', quit), h('div.gt', h('b', g.name)), time, halt, fs.button[0]), ...ui.nodes); host.replaceChildren(main); }
       if (!ui.update) return; ui.update(v.mine, v); halt.hidden = !v.host;

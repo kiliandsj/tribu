@@ -46,20 +46,22 @@ const title = k => k === 'jour' ? 'Compte du jour' : 'Série de cinq comptes', h
 const history = (uid, before, n) => all('SELECT * FROM count_games WHERE user_id=? AND ended IS NOT NULL AND ended<? ORDER BY ended DESC LIMIT ?', uid, before, n).map(g => { const t = JSON.parse(g.tries), l = JSON.parse(g.draws).map((d, i) => resultOf(d, t[i])), k = hits(l); return { at: g.ended, title: title(g.kind), text: g.kind === 'jour' ? k ? 'Le compte est bon' : l[0].mine === null ? 'Aucun calcul' : `${l[0].mine} pour ${l[0].target}` : `${k} bon${k > 1 ? 's' : ''} sur ${l.length}, ${g.points} points`, good: k === l.length ? 1 : 0 }; });
 
 // ---- Arène : mêmes plaques au même instant ; à points égaux, le plus rapide l'emporte ----
-const STEP = GROUP + PAUSE, closed = (start, now, over) => over ? ROUNDS : Math.max(0, Math.min(ROUNDS, Math.floor((now - start + PAUSE) / STEP)));
+// Réglages de l'hôte : nombre de manches et durée de chacune.
+const spanOf = d => d.o ? d.o.time * 1e3 : GROUP, stepOf = d => spanOf(d) + PAUSE, closed = (d, start, now, over) => over ? d.draws.length : Math.max(0, Math.min(d.draws.length, Math.floor((now - start + PAUSE) / stepOf(d))));
 const arena = {
-  choices: [['5', 'Cinq comptes']], first: '5', end: (d, start) => start + ROUNDS * STEP - PAUSE + LATE, setup: () => ({ draws: draw(ROUNDS) }), seat: () => ({ t: Array.from({ length: ROUNDS }, () => null) }),
+  choices: [['5', 'Cinq comptes']], first: '5', end: (d, start) => start + d.draws.length * stepOf(d) - PAUSE + LATE,
+  options: () => [{ id: 'n', name: 'Nombre de comptes', first: 5, always: true, values: [[3, '3', '3 comptes'], [5, '5', '5 comptes'], [8, '8', '8 comptes'], [10, '10', '10 comptes']] }, { id: 'time', name: 'Temps par compte', first: 60, always: true, values: [[45, '45 secondes', '45 secondes par compte'], [60, '60 secondes', '60 secondes par compte'], [90, '90 secondes', '90 secondes par compte'], [120, '120 secondes', '120 secondes par compte']] }], setup: (c, o) => ({ draws: draw(o.n) }), seat: d => ({ t: d.draws.map(() => null) }),
   play(d, p, { body, now, start }) {
-    const r = body.round, t = start + r * STEP; if (!Number.isInteger(r) || r < 0 || r >= ROUNDS || now < t || now > t + GROUP + LATE) return { idle: true, refused: 'Temps écoulé' };
+    const r = body.round, t = start + r * stepOf(d); if (!Number.isInteger(r) || r < 0 || r >= d.draws.length || now < t || now > t + spanOf(d) + LATE) return { idle: true, refused: 'Temps écoulé' };
     const k = keep(p.data.t[r], parse(d.draws[r]), body.steps, now - t); if (!k.t) return { idle: true, ...k }; p.data.t[r] = k.t; return { ok: true };
   },
   look(d, p, { start, now, over }) {
-    const round = over ? ROUNDS - 1 : Math.min(ROUNDS - 1, Math.floor((now - start) / STEP)), t = start + round * STEP, play = !over && now < t + GROUP, { tiles, target } = parse(d.draws[round]);
-    return { phase: play ? 'play' : 'recap', sealed: !play && !over && now > t + GROUP + LATE, round, n: ROUNDS, tiles, target, until: over ? null : play ? t + GROUP : t + STEP, span: GROUP, mine: p.data.t[round]?.v ?? null, results: d.draws.slice(0, closed(start, now, over)).map((x, i) => resultOf(x, p.data.t[i])) };
+    const round = over ? d.draws.length - 1 : Math.min(d.draws.length - 1, Math.floor((now - start) / stepOf(d))), t = start + round * stepOf(d), play = !over && now < t + spanOf(d), { tiles, target } = parse(d.draws[round]);
+    return { phase: play ? 'play' : 'recap', sealed: !play && !over && now > t + spanOf(d) + LATE, round, n: d.draws.length, tiles, target, until: over ? null : play ? t + spanOf(d) : t + stepOf(d), span: spanOf(d), mine: p.data.t[round]?.v ?? null, results: d.draws.slice(0, closed(d, start, now, over)).map((x, i) => resultOf(x, p.data.t[i])) };
   },
   turn: (d, p, i) => { const t = p.data.t[i], { target } = parse(d.draws[i]), gap = t && Math.abs(t.v - target); return { text: t ? String(t.v) : null, note: t ? gap ? `à ${gap} du compte` : `compte exact en ${Math.round(t.ms / 1000)} s` : 'aucun calcul', points: pointsOf(t, parse(d.draws[i])) }; },
-  rate(d, p, { start, now, over }) { const k = closed(start, now, over), t = p.data.t.slice(0, k), n = sum(t, d.draws.slice(0, k)); return { sort: [n, -spent(t)], value: `${n} pts`, note: over ? `${hits(d.draws.map((x, i) => resultOf(x, p.data.t[i])))} sur ${ROUNDS} exacts` : null }; },
-  reward: (d, p) => lines('Cinq comptes', XP.arena, sum(p.data.t, d.draws), ROUNDS * FULL),
+  rate(d, p, { start, now, over }) { const k = closed(d, start, now, over), t = p.data.t.slice(0, k), n = sum(t, d.draws.slice(0, k)); return { sort: [n, -spent(t)], value: `${n} pts`, note: over ? `${hits(d.draws.map((x, i) => resultOf(x, p.data.t[i])))} sur ${d.draws.length} exacts` : null }; },
+  reward: (d, p) => lines(`${d.draws.length} comptes`, XP.arena * d.draws.length / ROUNDS, sum(p.data.t, d.draws), d.draws.length * FULL),
 };
 const K = defineModule({ id: 'count', name: 'Le compte est bon', game: true, badges, rules, history, arena, home: u => { const d = dayGame(u.id); return { daily: d?.ended ? { points: d.points, max: FULL } : null, days: streaks(u.id).now }; } });
 

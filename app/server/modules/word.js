@@ -50,17 +50,18 @@ const rules = [...LENGTHS.map(n => [`Mot de ${n} lettres`, XP[n]]), ['Chaque ind
 // ---- Arène : même mot pour tous, sans indice. Le moins d'essais gagne, puis le plus rapide ----
 const mmss = ms => `${Math.floor(ms / 6e4)} min ${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`, greens = (d, p) => Math.max(0, ...p.data.w.map(x => [...marks(x, d.word)].filter(m => m === '2').length));
 const arena = {
-  choices: LENGTHS.map(n => [String(n), `${n} lettres`]), first: '6', minutes: 10, setup: n => { const l = BY[Number(n)], day = dailyWord(today()); let w; do w = l[randomInt(l.length)]; while (w === day); return { word: w }; }, seat: () => ({ w: [], ok: false }),
+  choices: LENGTHS.map(n => [String(n), `${n} lettres`]), first: '6', end: (d, start) => start + (d.o?.time || 10) * 6e4,
+  options: () => [{ id: 'tries', name: 'Nombre d’essais', first: TRIES, values: [[TRIES, String(TRIES), TRIES + ' essais'], [5, '5', '5 essais'], [4, '4', '4 essais']] }, { id: 'help', name: 'Première lettre', first: 0, values: [[0, 'Cachée', 'première lettre cachée'], [1, 'Donnée', 'première lettre donnée']] }, { id: 'time', name: 'Durée maximale', first: 10, values: [[3, '3 minutes'], [5, '5 minutes'], [10, '10 minutes']] }], setup: n => { const l = BY[Number(n)], day = dailyWord(today()); let w; do w = l[randomInt(l.length)]; while (w === day); return { word: w }; }, seat: () => ({ w: [], ok: false }),
   play(d, p, { body, now }) {
     const w = plain(body.word || ''); need(/^[a-z]+$/.test(w) && w.length === d.word.length, 400, `Il faut ${d.word.length} lettres.`); if (!KNOWN.has(w)) return { idle: true, refused: unknown(w) }; if (p.data.w.includes(w)) return { idle: true, refused: 'Mot déjà essayé' };
-    p.data.w.push(w); p.data.ok = w === d.word; if (p.data.ok || p.data.w.length >= TRIES) p.done = now; return { ok: true };
+    p.data.w.push(w); p.data.ok = w === d.word; if (p.data.ok || p.data.w.length >= (d.o?.tries || TRIES)) p.done = now; return { ok: true };
   },
-  look: (d, p, { over }) => ({ len: d.word.length, rows: p.data.w.map(w => ({ w, m: marks(w, d.word) })), hints: {}, done: p.done || over ? { solved: p.data.ok } : null, word: p.done || over ? NICE.get(d.word) || d.word : null }),
-  rate(d, p, { start }) { const n = p.data.w.length; return p.data.ok ? { sort: [1, -n, -p.done], value: `${n} essai${n > 1 ? 's' : ''}`, note: mmss(p.done - start) } : { sort: [0, greens(d, p)], value: p.done ? 'Pas trouvé' : `essai ${Math.min(TRIES, n + 1)}`, note: p.done ? null : `${greens(d, p)} bien placée${greens(d, p) > 1 ? 's' : ''}` }; },
+  look: (d, p, { over }) => ({ len: d.word.length, tries: d.o?.tries || TRIES, rows: p.data.w.map(w => ({ w, m: marks(w, d.word) })), hints: d.o?.help ? { 0: d.word[0] } : {}, done: p.done || over ? { solved: p.data.ok } : null, word: p.done || over ? NICE.get(d.word) || d.word : null }),
+  rate(d, p, { start }) { const n = p.data.w.length; return p.data.ok ? { sort: [1, -n, -p.done], value: `${n} essai${n > 1 ? 's' : ''}`, note: mmss(p.done - start) } : { sort: [0, greens(d, p)], value: p.done ? 'Pas trouvé' : `essai ${Math.min(d.o?.tries || TRIES, n + 1)}`, note: p.done ? null : `${greens(d, p)} bien placée${greens(d, p) > 1 ? 's' : ''}` }; },
   cells: (d, p) => p.data.w.map(w => ({ w, m: marks(w, d.word) })),
-  reward: (d, p) => p.data.ok ? [[`Mot de ${d.word.length} lettres`, XP[d.word.length]]] : p.done ? [['Mot non trouvé', XP[d.word.length] * LOST]] : [],
+  reward: (d, p) => p.data.ok ? [[`Mot de ${d.word.length} lettres`, XP[d.word.length]], ...(d.o?.help ? [['Première lettre donnée', -.3 * XP[d.word.length]]] : [])] : p.done ? [['Mot non trouvé', XP[d.word.length] * LOST]] : [],
 };
-const W = defineModule({ id: 'word', name: 'Mot caché', game: true, badges, rules, history, arena, home: u => { const f = game(u.id, 'libre'), d = game(u.id, today()); return { daily: done(d), started: !!d, len: dailyWord(today()).length, free: !!f && !f.ended && !!f.guesses, days: days(u.id) }; } });
+const W = defineModule({ id: 'word', name: 'Caché', game: true, badges, rules, history, arena, home: u => { const f = game(u.id, 'libre'), d = game(u.id, today()); return { daily: done(d), started: !!d, len: dailyWord(today()).length, free: !!f && !f.ended && !!f.guesses, days: days(u.id) }; } });
 
 W('GET', '/api/word', ({ user }) => {
   const uid = user.id, f = game(uid, 'libre'), n = num('SELECT count(*) n FROM word_log WHERE user_id=?', uid);

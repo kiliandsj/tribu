@@ -62,21 +62,23 @@ const name = uid => get('SELECT name FROM users WHERE id=?', uid)?.name;
 run(`UPDATE long_duels SET state='declined', reason='expired', ended=created WHERE state IN('pending','active')`); // duels restés ouverts avant l'Arène
 
 // ---- Arène : tout est calé sur l'horloge du serveur, chacun voit le même tirage au même instant ----
-const STEP = GROUP + PAUSE, closed = (start, now, over) => over ? ROUNDS : Math.max(0, Math.min(ROUNDS, Math.floor((now - start + PAUSE) / STEP))), tally = (p, k) => p.data.w.slice(0, k).reduce((s, x) => s + longest(x).length, 0);
+// Réglages de l'hôte : nombre de manches et durée de chacune.
+const spanOf = d => d.o ? d.o.time * 1e3 : GROUP, stepOf = d => spanOf(d) + PAUSE, closed = (d, start, now, over) => over ? d.draws.length : Math.max(0, Math.min(d.draws.length, Math.floor((now - start + PAUSE) / stepOf(d)))), tally = (p, k) => p.data.w.slice(0, k).reduce((s, x) => s + longest(x).length, 0);
 const arena = {
-  choices: [['5', 'Cinq tirages']], first: '5', end: (d, start) => start + ROUNDS * STEP - PAUSE + LATE, setup: () => ({ draws: Array.from({ length: ROUNDS }, () => draw()) }), seat: () => ({ w: Array.from({ length: ROUNDS }, () => []) }),
+  choices: [['5', 'Cinq tirages']], first: '5', end: (d, start) => start + d.draws.length * stepOf(d) - PAUSE + LATE,
+  options: () => [{ id: 'n', name: 'Nombre de tirages', first: 5, always: true, values: [[3, '3', '3 tirages'], [5, '5', '5 tirages'], [8, '8', '8 tirages'], [10, '10', '10 tirages']] }, { id: 'time', name: 'Temps par tirage', first: 45, always: true, values: [[30, '30 secondes', '30 secondes par tirage'], [45, '45 secondes', '45 secondes par tirage'], [60, '60 secondes', '60 secondes par tirage'], [90, '90 secondes', '90 secondes par tirage']] }], setup: (c, o) => ({ draws: Array.from({ length: o.n }, () => draw()) }), seat: d => ({ w: d.draws.map(() => []) }),
   play(d, p, { body, now, start }) {
-    const r = body.round, t = start + r * STEP; if (!Number.isInteger(r) || r < 0 || r >= ROUNDS || now < t || now > t + GROUP + LATE) return { idle: true, refused: 'Temps écoulé' };
+    const r = body.round, t = start + r * stepOf(d); if (!Number.isInteger(r) || r < 0 || r >= d.draws.length || now < t || now > t + spanOf(d) + LATE) return { idle: true, refused: 'Temps écoulé' };
     const w = clean(body), no = refusal(w, d.draws[r], p.data.w[r]); if (no) return { idle: true, refused: no }; p.data.w[r].push(w); return { ok: w.length };
   },
   look(d, p, { start, now, over }) {
-    const round = over ? ROUNDS - 1 : Math.min(ROUNDS - 1, Math.floor((now - start) / STEP)), t = start + round * STEP, play = !over && now < t + GROUP, k = closed(start, now, over);
-    return { phase: play ? 'play' : 'recap', sealed: !play && !over && now > t + GROUP + LATE, round, n: ROUNDS, letters: d.draws[round], until: over ? null : play ? t + GROUP : t + STEP, span: GROUP, words: play ? sorted(p.data.w[round]) : [],
+    const round = over ? d.draws.length - 1 : Math.min(d.draws.length - 1, Math.floor((now - start) / stepOf(d))), t = start + round * stepOf(d), play = !over && now < t + spanOf(d), k = closed(d, start, now, over);
+    return { phase: play ? 'play' : 'recap', sealed: !play && !over && now > t + spanOf(d) + LATE, round, n: d.draws.length, letters: d.draws[round], until: over ? null : play ? t + spanOf(d) : t + stepOf(d), span: spanOf(d), words: play ? sorted(p.data.w[round]) : [],
       results: d.draws.slice(0, k).map((x, i) => ({ letters: x, mine: show(longest(p.data.w[i])), len: longest(p.data.w[i]).length, max: Math.max(solve(x).len, longest(p.data.w[i]).length), best: solve(x).best })) };
   },
   turn: (d, p, i) => { const w = longest(p.data.w[i]); return { text: show(w), points: w.length }; },
-  rate(d, p, { start, now, over }) { const k = closed(start, now, over), n = tally(p, k), cur = over || k > ROUNDS - 1 ? 0 : longest(p.data.w[k]).length; return { sort: [n], value: `${n} lettre${n > 1 ? 's' : ''}`, note: over ? `${d.draws.filter((x, i) => longest(p.data.w[i]).length >= solve(x).len).length} sur ${ROUNDS} au maximum` : cur ? `mot de ${cur} lettres` : null }; },
-  reward: (d, p) => lines('Cinq tirages', XP.arena, tally(p, ROUNDS), d.draws.reduce((s, x) => s + solve(x).len, 0)),
+  rate(d, p, { start, now, over }) { const k = closed(d, start, now, over), n = tally(p, k), cur = over || k > d.draws.length - 1 ? 0 : longest(p.data.w[k]).length; return { sort: [n], value: `${n} lettre${n > 1 ? 's' : ''}`, note: over ? `${d.draws.filter((x, i) => longest(p.data.w[i]).length >= solve(x).len).length} sur ${d.draws.length} au maximum` : cur ? `mot de ${cur} lettres` : null }; },
+  reward: (d, p) => lines(`${d.draws.length} tirages`, XP.arena * d.draws.length / ROUNDS, tally(p, d.draws.length), d.draws.reduce((s, x) => s + solve(x).len, 0)),
 };
 const L = defineModule({ id: 'long', name: 'Mot le plus long', game: true, badges, rules, history, arena, home: u => { const d = dayGame(u.id); return { daily: d?.ended ? { points: d.points, max: d.max } : null, days: streaks(u.id).now }; } });
 

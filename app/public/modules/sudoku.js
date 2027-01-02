@@ -105,7 +105,7 @@ async function solo(host, ctx) {
 
 // ---- Dans l'Arène ----
 const arena = {
-  say: 'Même grille pour tous, une erreur coûte 10 secondes',
+  say: 'Même grille pour tous, chacun à son rythme',
   open({ v, send, now }) {
     let m = v.mine, busy = false, queue = [], dead = false; const help = h('p.help', { role: 'status' }), veil = h('div.veil', { hidden: true });
     const b = board({ puzzle: m.puzzle, wipe: i => { if (i >= 0) { b.s.notes[i] = 0; b.draw(); } }, onDigit(i, d, pen) { if (b.s.grid[i] !== '0') return; if (pen) { b.s.notes[i] ^= 1 << (d - 1); b.draw(); } else { queue.push([i, d]); pump(); } } });

@@ -1,6 +1,6 @@
 # Tribu
 
-Application web auto-hébergée pour la famille et les amis : sudoku, problèmes d'échecs, mot caché, mot le plus long, le compte est bon, géographie de la France (régions, départements, fleuves, villes à épingler), parties à plusieurs dans l'Arène, anniversaires partagés, arbre généalogique avec photos et notes, et ciel du soir pour l'observation au télescope (objets classés par élévation, calendrier des nuits sans Lune). Elle s'installe sur téléphone et tablette, et s'utilise aussi sur PC. Le compte principal choisit les services et les groupes de chaque personne.
+Application web auto-hébergée pour la famille et les amis : sudoku, problèmes d'échecs, Caché (un mot à deviner), mot le plus long, le compte est bon, géographie (régions, départements, fleuves, villes de France et de Bretagne, drapeaux, capitales), parties à plusieurs dans l'Arène, anniversaires partagés, arbre généalogique avec photos et notes, et ciel du soir pour l'observation au télescope (objets classés par élévation, calendrier des nuits sans Lune). Elle s'installe sur téléphone et tablette, et s'utilise aussi sur PC. Le compte principal choisit les services et les groupes de chaque personne.
 
 Node.js et SQLite. Rien à installer : la seule bibliothèque externe, chess.js, est incluse.
 

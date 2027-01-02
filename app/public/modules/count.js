@@ -67,7 +67,7 @@ async function play(host, ctx, src) {
 }
 // ---- Dans l'Arène ----
 const arena = {
-  say: 'Cinq comptes identiques, une minute chacun', recapName: 'Compte par compte', recap: (m, v) => v.rounds ? roundsRecap(v, 'Compte', r => h('div.stack', h('p.cwas', 'Il fallait ', h('b', r.target)), plates(r)), r => h('details.quiet', h('summary', 'Une solution', icon('down')), h('ol.csteps', r.best.map(line)))) : table(m.results),
+  say: 'Mêmes plaques pour tous, au même instant', recapName: 'Compte par compte', recap: (m, v) => v.rounds ? roundsRecap(v, 'Compte', r => h('div.stack', h('p.cwas', 'Il fallait ', h('b', r.target)), plates(r)), r => h('details.quiet', h('summary', 'Une solution', icon('down')), h('ol.csteps', r.best.map(line)))) : table(m.results),
   open({ send, now }) {
     let m, shown = ''; const others = h('div'), g = gauge(), stage = h('div.lstage'), side = h('div.side'), b = bench(steps => send({ steps, round: m.round }));
     const tick = () => { if (m?.until) g.set(m.until - now(), m.span, m.phase === 'play'); };
